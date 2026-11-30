@@ -435,7 +435,7 @@ jobs:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@a99a10b2c76afbf63d27c6b8484f2b91ab0025b1 # v1.39.0
+    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@60a3b9039c652a7c6c124562a8f1b9fef048033c # v1.40.0
 
   # The Backlog.md board is retired: issues are the queue. A pull request may delete files under
   # backlog/ (or backlog.config.yml) or move them out, never add or change one. Reads the file list
