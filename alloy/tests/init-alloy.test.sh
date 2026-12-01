@@ -620,7 +620,7 @@ echo
 echo "== metric sources are opt-in and need a Prometheus endpoint =="
 expect_ok "host metrics on by default" "{${PROM}}" "prometheus.exporter.unix"
 TESTS=$((TESTS + 1))
-run_init "{${PROM},\"host_metrics\":false}"
+run_init "{${PROM},\"host_metrics\":false,\"alloy_metrics\":false}"
 if grep -qF "prometheus.exporter.unix" <<<"${RUN_CONFIG}"; then
   fail "host_metrics=false still emitted the unix exporter"
 elif ! grep -qF "prometheus.remote_write" <<<"${RUN_CONFIG}"; then
@@ -720,6 +720,26 @@ if [ "${RUN_RC}" -eq 0 ] || ! grep -qF "process_metrics is enabled but prometheu
   indent "${RUN_OUT}"
 else
   pass "host process metrics without a Prometheus endpoint are rejected"
+fi
+
+# Process metrics alone do send metrics, so the empty-metrics warning is wrong.
+TESTS=$((TESTS + 1))
+run_init "{${PROM},\"process_metrics\":true,\"host_metrics\":false,\"alloy_metrics\":false}" "" true true
+if [ "${RUN_RC}" -ne 0 ] || grep -qF "no metrics will be sent" <<<"${RUN_OUT}"; then
+  fail "process-only metrics must start without the no-metrics warning"
+  indent "${RUN_OUT}"
+else
+  pass "process-only metrics do not warn that no metrics will be sent"
+fi
+
+# Under protection mode the same selection collects nothing, so it still warns.
+TESTS=$((TESTS + 1))
+run_init "{${PROM},\"process_metrics\":true,\"host_metrics\":false,\"alloy_metrics\":false}" "" true ""
+if [ "${RUN_RC}" -ne 0 ] || ! grep -qF "no metrics will be sent" <<<"${RUN_OUT}"; then
+  fail "an inactive process selection must still warn that no metrics will be sent"
+  indent "${RUN_OUT}"
+else
+  pass "an inactive process selection still warns that no metrics will be sent"
 fi
 
 # The manual override still reports the namespace state.
