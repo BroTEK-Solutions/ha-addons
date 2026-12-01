@@ -42,15 +42,15 @@ The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (mainta
   and the SM generator reads `APP_VERSION` from the manifest, so a hand edit propagates silently.
 - Alloy config generation is the defect hotspot: features land incomplete and need a follow-up fix
   because Alloy has local, Fleet-managed, hybrid and break-glass modes. An Alloy task's acceptance
-  names every mode it touches, and `bash alloy/tests/generate-config.test.sh` runs, not only the
+  names every mode it touches, and CI runs `alloy/tests/generate-config.test.sh`, not only the
   schema test. Anything that rewrites a generated artifact must round-trip byte-for-byte: run the
   generator twice.
 - `find-addons` enlists any top-level directory holding a `config.json|yaml|yml` into the build
   matrix with no exclude. Never add one at depth 2 outside an App.
 - Reusable workflows are pinned to a release SHA with the version in a trailing comment; the pin
   and comment move together.
-- `scripts/cloud-environment-setup.sh` returns 0 without Docker, so a lane that could not run the
-  image tests says so instead of checking the criterion.
+- Image tests run in hosted CI, not in a lane: `scripts/cloud-environment-setup.sh` returns 0 without
+  Docker, so its pass says nothing about them.
 - Every issue carries a `unit:` label (`docs/maintainers.md`). Close an issue with the merge commit
   SHA on `main`, not the branch SHA: work lands through a PR.
 
@@ -58,7 +58,7 @@ The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (mainta
 
 - Smoke-test image tags `local/ha-alloy:smoke`, `local/ha-grafana-sm:smoke` and
   `local/ha-grafana-sm-browser:smoke` are fixed: two lanes building the same App retag each other's
-  image. Serialize, or skip the image smoke tests in the lane and run them once at landing.
+  image. Hosted CI runs the image smoke tests; no lane builds these images on the host.
 - One lane per unit; `.github/workflows/`, `.github/tracker/`, `renovate.json`, `.yamllint`, `trivy.yaml` are a single
   wiring pass, never parallel. `tests/` and `scripts/` belong to the lane whose change they cover.
 

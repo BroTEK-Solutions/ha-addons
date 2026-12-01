@@ -1,12 +1,12 @@
-ARG BUILD_FROM=ghcr.io/home-assistant/base-debian:bookworm@sha256:ebb912a11616e3eda2d31204803587276e70bbb4e7f02a6c92dba5f43256b48d
+ARG BUILD_FROM=ghcr.io/home-assistant/base-debian:bookworm@sha256:50b61b60c3b2bb5ac553ec531e7bc0414b5cfd68938cb24bf9b1d0eb9b83efbb
 
-FROM golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9 AS ui-builder
+FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS ui-builder
 
 WORKDIR /src
 COPY ui/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/alloy-ui .
 
-FROM golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9 AS reporter-builder
+FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS reporter-builder
 
 WORKDIR /src
 COPY reporter/ ./
@@ -23,7 +23,7 @@ ARG TARGETARCH
 # this file so the validation container always matches the shipped binary.
 RUN set -eux; \
     # renovate: datasource=github-releases depName=grafana/alloy
-    ALLOY_VERSION="1.21.3"; \
+    ALLOY_VERSION="1.22.0"; \
     case "${TARGETARCH}" in \
         amd64)  ARCH="linux-amd64" ;; \
         arm64) ARCH="linux-arm64" ;; \

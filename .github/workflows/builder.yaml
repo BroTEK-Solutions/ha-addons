@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, edited, reopened, synchronize, ready_for_review]
+    types: [opened, reopened, synchronize, ready_for_review]
   workflow_dispatch:
 
 permissions: {}
@@ -44,9 +44,9 @@ jobs:
           python-version: "3.15"
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: '0.13.6'
+          version: '0.13.10'
 
       # -x follows the `# shellcheck source=` directives into the shared
       # validator library, and --source-path=SCRIPTDIR is what makes them
@@ -60,7 +60,7 @@ jobs:
         id: lint_alloy
         if: ${{ !cancelled() }}
         continue-on-error: true
-        uses: frenck/action-addon-linter@b9cfd1bc62ba60d2c4fc96317b5f7ada5923f4a7 # v2.21.1
+        uses: frenck/action-addon-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
         with:
           path: "./alloy"
 
@@ -76,7 +76,7 @@ jobs:
         id: lint_pdc
         if: ${{ !cancelled() }}
         continue-on-error: true
-        uses: frenck/action-addon-linter@b9cfd1bc62ba60d2c4fc96317b5f7ada5923f4a7 # v2.21.1
+        uses: frenck/action-addon-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
         with:
           path: "./grafana_pdc"
 
@@ -84,7 +84,7 @@ jobs:
         id: lint_sm
         if: ${{ !cancelled() }}
         continue-on-error: true
-        uses: frenck/action-addon-linter@b9cfd1bc62ba60d2c4fc96317b5f7ada5923f4a7 # v2.21.1
+        uses: frenck/action-addon-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
         with:
           path: "./grafana_sm"
 
@@ -92,7 +92,7 @@ jobs:
         id: lint_sm_browser
         if: ${{ !cancelled() }}
         continue-on-error: true
-        uses: frenck/action-addon-linter@b9cfd1bc62ba60d2c4fc96317b5f7ada5923f4a7 # v2.21.1
+        uses: frenck/action-addon-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
         with:
           path: "./grafana_sm_browser"
 
@@ -100,7 +100,7 @@ jobs:
         run: just gen-check </dev/null
 
       - name: Set up Go for the shared MQTT reporter
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: shared/reporter/go.mod
           cache: true
@@ -162,12 +162,12 @@ jobs:
           python-version: "3.15"
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: '0.13.6'
+          version: '0.13.10'
 
       - name: Set up Go for the PDC status page
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: grafana_pdc/ui/go.mod
           cache: true
@@ -217,12 +217,12 @@ jobs:
           python-version: "3.15"
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: '0.13.6'
+          version: '0.13.10'
 
       - name: Set up Go for the ingress UI
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: alloy/ui/go.mod
           cache: true
@@ -296,7 +296,7 @@ jobs:
           just-version: '1.59.0'
 
       - name: Set up Go for the shared launcher and status page
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: synthetic_monitoring_shared/launcher/go.mod
           cache: true
@@ -361,7 +361,7 @@ jobs:
 
       - name: Find App directories
         id: apps
-        uses: home-assistant/actions/helpers/find-addons@86d4564712fa02543c808e3a693dd04f9d3f8361 # master
+        uses: home-assistant/actions/helpers/find-addons@86d4564712fa02543c808e3a693dd04f9d3f8361 # commit: 86d4564712fa02543c808e3a693dd04f9d3f8361
 
       - name: Select changed Apps
         id: filter
@@ -440,19 +440,11 @@ jobs:
     uses: ./.github/workflows/security.yml
 
   # Pull-request-only callers: the reusables fail on any other event.
-  ac-evidence:
-    if: github.event_name == 'pull_request'
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
-    uses: rknightion/.github/.github/workflows/ac-evidence.yml@8f00b7fb896191e598f12ed565395697c539add1 # v1.26.9
-
   privacy-sweep:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@8f00b7fb896191e598f12ed565395697c539add1 # v1.26.9
+    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@60a3b9039c652a7c6c124562a8f1b9fef048033c # v1.40.0
 
   # The Backlog.md board is retired: issues are the queue. A pull request may delete files under
   # backlog/ (or backlog.config.yml) or move them out, never add or change one. Reads the file list
@@ -506,7 +498,6 @@ jobs:
       - synthetic-monitoring-test
       - build-app
       - security
-      - ac-evidence
       - privacy-sweep
       - backlog-freeze
     if: always()
@@ -525,7 +516,7 @@ jobs:
                 .value.result == "success" or
                 (.value.result == "skipped" and
                  $jobs.init.result == "success" and $jobs.init.outputs.changed == "false")
-              elif (.key | IN("ac-evidence", "privacy-sweep", "backlog-freeze")) then
+              elif (.key | IN("privacy-sweep", "backlog-freeze")) then
                 .value.result == "success" or
                 ($event != "pull_request" and .value.result == "skipped")
               else .value.result == "success" end

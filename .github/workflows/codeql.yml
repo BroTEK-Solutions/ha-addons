@@ -1,0 +1,19 @@
+# yamllint disable rule:line-length
+name: CodeQL
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '7 2 * * 5'
+permissions: {}
+jobs:
+  codeql:
+    permissions:
+      security-events: write # uploads CodeQL results
+      packages: read # permits analysis of package metadata
+      actions: read # reads workflow metadata for Actions analysis
+      contents: read # checks out and analyzes repository source
+    uses: rknightion/.github/.github/workflows/codeql.yml@60a3b9039c652a7c6c124562a8f1b9fef048033c # v1.40.0
+    with:
+      languages: '[{"language":"go","build-mode":"autobuild"},{"language":"python","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"actions","build-mode":"none"}]'
+      timeout-minutes: 30

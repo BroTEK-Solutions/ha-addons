@@ -1,4 +1,4 @@
-FROM golang:1.27.3-alpine3.23@sha256:8a5046497cda39860b832ffdbe8dd66018a0f05bb01352f533a36e7e2ced66a0 AS launcher-builder
+FROM golang:1.27.4-alpine3.23@sha256:f70850ef6ce341e8b6427f677049145d63c0b7ce002d4d7e3d464828b1b96dcd AS launcher-builder
 
 WORKDIR /src
 COPY launcher/go.mod launcher/main.go ./
@@ -8,7 +8,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -o /out/ha-sm-launcher \
     .
 
-FROM golang:1.27.3-alpine3.23@sha256:8a5046497cda39860b832ffdbe8dd66018a0f05bb01352f533a36e7e2ced66a0 AS ui-builder
+FROM golang:1.27.4-alpine3.23@sha256:f70850ef6ce341e8b6427f677049145d63c0b7ce002d4d7e3d464828b1b96dcd AS ui-builder
 
 WORKDIR /src
 COPY ui/ ./
@@ -18,7 +18,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -o /out/ha-sm-ui \
     .
 
-FROM golang:1.27.3-alpine3.23@sha256:8a5046497cda39860b832ffdbe8dd66018a0f05bb01352f533a36e7e2ced66a0 AS reporter-builder
+FROM golang:1.27.4-alpine3.23@sha256:f70850ef6ce341e8b6427f677049145d63c0b7ce002d4d7e3d464828b1b96dcd AS reporter-builder
 
 WORKDIR /src
 COPY reporter/ ./
@@ -28,7 +28,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -o /out/ha-reporter \
     .
 
-FROM grafana/synthetic-monitoring-agent:v0.69.0-browser@sha256:421199221b476565a701ba9f12d009b20474e8f77ee9a85960a327d0934dd6fb
+FROM grafana/synthetic-monitoring-agent:v0.71.1-browser@sha256:3a624f6fbf4bce2cd03609701c040f14eeba5062a57d57b391a95e26753fad97
 
 USER root
 COPY --from=launcher-builder --chown=0:0 --chmod=0500 \
