@@ -417,7 +417,8 @@ if [ "${OPERATION_MODE}" != fleet ] && [ -z "${PROMETHEUS_URL}" ]; then
         bashio::exit.nok
     fi
 elif [ "${OPERATION_MODE}" != fleet ] && [ "${HOST_METRICS}" != "true" ] \
-    && [ "${HOMEASSISTANT_METRICS}" != "true" ] && [ "${ALLOY_METRICS}" != "true" ]; then
+    && [ "${HOMEASSISTANT_METRICS}" != "true" ] && [ "${ALLOY_METRICS}" != "true" ] \
+    && { [ "${PROCESS_METRICS}" != true ] || [ "${HOST_PROCESSES_ACTIVE}" != true ]; }; then
     bashio::log.warning "prometheus_url is set but both host_metrics and"
     bashio::log.warning "homeassistant_metrics are off, so no metrics will be sent."
 fi
