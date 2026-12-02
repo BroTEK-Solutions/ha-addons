@@ -34,7 +34,7 @@ jobs:
       # not a problem with the commit.
       - name: Mint a scoped release token
         id: bao
-        uses: rknightion/.github/.github/actions/broker-token@434216718d14945dbc6786a4043160d6eaa237e9 # v1.41.2
+        uses: rknightion/.github/.github/actions/broker-token@9805ae615aeb43feccabd3ffd713a65d599ecdc1 # v1.41.3
         with:
           permission-set: release-please-ha-addons
           tailscale-client-id: ${{ secrets.TS_WIF_CLIENT_ID }}

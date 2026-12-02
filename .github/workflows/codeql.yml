@@ -13,7 +13,7 @@ jobs:
       packages: read # permits analysis of package metadata
       actions: read # reads workflow metadata for Actions analysis
       contents: read # checks out and analyzes repository source
-    uses: rknightion/.github/.github/workflows/codeql.yml@434216718d14945dbc6786a4043160d6eaa237e9 # v1.41.2
+    uses: rknightion/.github/.github/workflows/codeql.yml@9805ae615aeb43feccabd3ffd713a65d599ecdc1 # v1.41.3
     with:
       languages: '[{"language":"go","build-mode":"autobuild"},{"language":"python","build-mode":"none"},{"language":"javascript-typescript","build-mode":"none"},{"language":"actions","build-mode":"none"}]'
       timeout-minutes: 30
