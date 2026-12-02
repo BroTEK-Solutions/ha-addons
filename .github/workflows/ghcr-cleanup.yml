@@ -42,7 +42,7 @@ jobs:
     permissions:
       contents: read
       packages: write # delete package versions
-    uses: rknightion/.github/.github/workflows/ghcr-cleanup.yml@49b1b215a47b778a4c686491baca8abf61fc7dc0 # v1.41.0
+    uses: rknightion/.github/.github/workflows/ghcr-cleanup.yml@5e6da81d575a96eb81720dbc9a0fb29f293fd6cc # v1.41.1
     with:
       packages: "app-alloy,amd64-addon-alloy,aarch64-addon-alloy,\
         amd64-app-alloy,aarch64-app-alloy,app-grafana-pdc,\
