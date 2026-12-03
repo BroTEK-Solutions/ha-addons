@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml", "voluptuous"]
@@ -119,7 +118,8 @@ def validate(typ: object, value: object) -> object:
             raise vol.Invalid("expected a list")
         return [validate(typ[0], item) for item in value]
     if not isinstance(typ, str):
-        raise AssertionError(f"unsupported schema type: {typ!r}")
+        # A malformed schema is a failed test assertion, not an invalid option value.
+        raise AssertionError(f"unsupported schema type: {typ!r}")  # noqa: TRY004
     if value is None:
         raise vol.Invalid("missing required option")
     match = RE_SCHEMA_ELEMENT.match(typ)
@@ -130,10 +130,11 @@ def validate(typ: object, value: object) -> object:
         for group in ("i_min", "i_max", "s_min", "s_max", "p_min", "p_max")
         if match.group(group)
     }
-    if typ.startswith("str") or typ.startswith("password"):
-        return vol.All(str, vol.Length(**range_args))(value)
+    minimum, maximum = range_args.get("min"), range_args.get("max")
+    if typ.startswith(("str", "password")):
+        return vol.All(str, vol.Length(min=minimum, max=maximum))(value)
     if typ.startswith("int"):
-        return vol.All(vol.Coerce(int), vol.Range(**range_args))(value)
+        return vol.All(vol.Coerce(int), vol.Range(min=minimum, max=maximum))(value)
     if typ.startswith("bool"):
         return vol.Boolean()(value)
     if typ.startswith("match"):
@@ -226,7 +227,10 @@ def main() -> int:
     check("schema keys are exactly the supported keys", set(schema) == expected_keys)
     check("only common options are stored by default", options == MAIN_DEFAULTS)
     for key in REQUIRED:
-        check(f"{key} is required and has no default", not str(schema[key]).endswith("?") and key not in options)
+        check(
+            f"{key} is required and has no default",
+            not str(schema[key]).endswith("?") and key not in options,
+        )
         try:
             validate(schema[key], None)
             check(f"missing {key} is rejected", False)
@@ -273,7 +277,9 @@ def main() -> int:
         check(
             f"{key}={value!r} is {'accepted' if accepted else 'rejected'}",
             accepted == expected_valid,
-            "" if accepted == expected_valid else f"expected {'accept' if expected_valid else 'reject'}",
+            ""
+            if accepted == expected_valid
+            else f"expected {'accept' if expected_valid else 'reject'}",
         )
 
     # The private key under /data/ssh is excluded from Home Assistant backups on

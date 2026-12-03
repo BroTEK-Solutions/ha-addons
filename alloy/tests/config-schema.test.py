@@ -61,8 +61,14 @@ def main() -> int:
     check("ingress streams proxied responses", config.get("ingress_stream") is True)
     check("Supervisor restart API is enabled", config.get("hassio_api") is True)
     check("host-network services advertise no ineffective port mappings", "ports" not in config)
-    check("native schema contains startup and health-reporting controls only", schema == EXPECTED_SCHEMA)
-    check("native defaults contain startup and health-reporting controls only", options == EXPECTED_OPTIONS)
+    check(
+        "native schema contains startup and health-reporting controls only",
+        schema == EXPECTED_SCHEMA,
+    )
+    check(
+        "native defaults contain startup and health-reporting controls only",
+        options == EXPECTED_OPTIONS,
+    )
 
     print("\n== native values validate like Supervisor ==")
     for key, default in EXPECTED_OPTIONS.items():
@@ -72,7 +78,10 @@ def main() -> int:
         except vol.Invalid:
             check(f"default {key}={default!r} validates", False)
     for level in ("debug", "info", "warn", "error"):
-        check(f"ui_log_level={level!r} is accepted", validate(EXPECTED_SCHEMA["ui_log_level"], level) == level)
+        check(
+            f"ui_log_level={level!r} is accepted",
+            validate(EXPECTED_SCHEMA["ui_log_level"], level) == level,
+        )
     try:
         validate(EXPECTED_SCHEMA["ui_log_level"], "trace")
         check("ui_log_level='trace' is rejected", False)

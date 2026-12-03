@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Tests for the stable-image version change detector."""
 
 from __future__ import annotations
@@ -7,7 +6,6 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 DETECTOR = REPOSITORY_ROOT / "scripts" / "app_version_changed.py"
@@ -34,7 +32,9 @@ class TemporaryRepository:
         self._run("git", "commit", "--quiet", "--message", message)
         return self._run("git", "rev-parse", "HEAD").stdout.strip()
 
-    def detect(self, base: str, head: str, app: str = "example") -> subprocess.CompletedProcess[str]:
+    def detect(
+        self, base: str, head: str, app: str = "example"
+    ) -> subprocess.CompletedProcess[str]:
         return self._run(
             "python3",
             str(DETECTOR),

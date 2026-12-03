@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Smoke-test a complete generated Synthetic Monitoring App image."""
 
 from __future__ import annotations
@@ -139,7 +138,7 @@ def smoke_launcher(image: str, variant: str) -> None:
                 container,
                 "/bin/sh",
                 "-c",
-                'for proc in /proc/[0-9]*; do '
+                "for proc in /proc/[0-9]*; do "
                 'case "$(cat "$proc/comm" 2>/dev/null)" in synthetic-monit*) '
                 'grep "^CapEff:" "$proc/status";; esac; done; true',
             ).stdout.split()

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Report whether an App's root version changed between two Git revisions."""
 
 from __future__ import annotations
@@ -8,7 +7,6 @@ import re
 import subprocess
 import sys
 from pathlib import PurePosixPath
-
 
 CONFIG_FILENAMES = ("config.yaml", "config.yml", "config.json")
 YAML_VERSION = re.compile(r"^version\s*:\s*(?P<value>[^#]*?)(?:\s+#.*)?$")
@@ -75,8 +73,10 @@ def config_version(revision: str, app: str, *, required: bool) -> str | None:
             except json.JSONDecodeError as error:
                 raise VersionDetectionError(f"{source} is not valid JSON: {error}") from error
             version = document.get("version") if isinstance(document, dict) else None
-            if not isinstance(version, str) or not version or any(
-                character.isspace() for character in version
+            if (
+                not isinstance(version, str)
+                or not version
+                or any(character.isspace() for character in version)
             ):
                 raise VersionDetectionError(f"{source} must contain a string root version")
             return version

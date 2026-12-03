@@ -44,17 +44,25 @@ jobs:
           python-version: "3.15"
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
-        with:
-          version: '0.13.12'
+        uses: rknightion/.github/.github/actions/setup-uv@bd1afed34c6e9f33f4d91b4ec90ba1ebbe6bc5b0 # v1.42.0
 
-      # -x follows the `# shellcheck source=` directives into the shared
-      # validator library, and --source-path=SCRIPTDIR is what makes them
-      # resolve: without it those paths are read relative to the working
-      # directory rather than the sourcing script, every one misses, and
-      # SC1091 fails the step at info level.
-      - name: Lint repository
-        run: just lint </dev/null
+      - name: Sync locked Python tools
+        run: uv sync --locked </dev/null
+
+      - name: Set up Go for source checks
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: shared/reporter/go.mod
+          cache: true
+          cache-dependency-path: |
+            alloy/ui/go.mod
+            grafana_pdc/ui/go.mod
+            shared/reporter/go.mod
+            synthetic_monitoring_shared/launcher/go.mod
+            synthetic_monitoring_shared/ui/go.mod
+
+      - name: Run the toolchain gate
+        run: just check </dev/null
 
       - name: Lint Alloy App metadata
         id: lint_alloy
@@ -87,25 +95,6 @@ jobs:
         uses: frenck/action-addon-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
         with:
           path: "./grafana_sm_browser"
-
-      - name: Check generated copies
-        run: just gen-check </dev/null
-
-      - name: Set up Go for the shared MQTT reporter
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: shared/reporter/go.mod
-          cache: true
-          cache-dependency-path: shared/reporter/go.mod
-
-      - name: Check formatting
-        run: just fmt-check </dev/null
-
-      - name: Vet Go source modules
-        run: just vet </dev/null
-
-      - name: Run repository tests
-        run: just test-repo </dev/null
 
       # continue-on-error above lets every App report diagnostics; use outcome
       # here because conclusion is rewritten to success for a tolerated failure.
@@ -147,25 +136,12 @@ jobs:
         with:
           just-version: '1.59.0'
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.15"
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
-        with:
-          version: '0.13.12'
-
-      - name: Set up Go for the PDC status page
+      - name: Set up Go for the PDC AppArmor fixture
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: grafana_pdc/ui/go.mod
           cache: true
           cache-dependency-path: grafana_pdc/ui/go.mod
-
-      - name: Run PDC toolchain tests
-        run: just test-pdc </dev/null
 
       # Same pair as the other cached lanes. PDC was left uncached while it was
       # off the critical path; it is now joint-slowest, so the uncached image
@@ -186,7 +162,7 @@ jobs:
         run: just test-pdc-apparmor </dev/null
 
   alloy-generator-test:
-    name: Alloy schema and generator tests
+    name: Alloy image and confinement tests
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -201,26 +177,6 @@ jobs:
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
           just-version: '1.59.0'
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.15"
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
-        with:
-          version: '0.13.12'
-
-      - name: Set up Go for the ingress UI
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: alloy/ui/go.mod
-          cache: true
-          cache-dependency-path: alloy/ui/go.mod
-
-      - name: Run Alloy toolchain tests
-        run: just test-alloy </dev/null
 
       # BuildKit's `type=gha` cache backend authenticates to the v2 Actions
       # cache service with ACTIONS_RESULTS_URL and ACTIONS_RUNTIME_TOKEN. GitHub
@@ -285,18 +241,6 @@ jobs:
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
           just-version: '1.59.0'
-
-      - name: Set up Go for the shared launcher and status page
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: synthetic_monitoring_shared/launcher/go.mod
-          cache: true
-          cache-dependency-path: |
-            synthetic_monitoring_shared/launcher/go.mod
-            synthetic_monitoring_shared/ui/go.mod
-
-      - name: Test the shared launcher and status page
-        run: just test-sm </dev/null
 
       # Same pair as the Alloy lane, and needed for the same reason: the two
       # Actions cache variables reach `uses:` steps only, and the default docker

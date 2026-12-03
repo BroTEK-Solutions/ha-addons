@@ -9,9 +9,6 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 # committed `.lock` beside them. `just lock` regenerates every one.
 locked_scripts := "tests/app_metadata_contract_test.py tests/app_contract_test.py tests/repository_workflow_contract_test.py tests/synthetic_monitoring_variants_test.py grafana_pdc/tests/config-schema.test.py alloy/tests/config-schema.test.py"
 
-# renovate: datasource=pypi depName=yamllint
-yamllint_version := "1.38.0"
-
 go_source_modules := "alloy/ui grafana_pdc/ui shared/reporter synthetic_monitoring_shared/launcher synthetic_monitoring_shared/ui"
 
 # Python is invoked two ways, and which one a script gets is decided by the
@@ -22,8 +19,7 @@ go_source_modules := "alloy/ui grafana_pdc/ui shared/reporter synthetic_monitori
 # environment at all. Adding a third-party import to a `python3` script means
 # adding the header and moving it to `uv run` in the same change - otherwise it
 # silently depends on whatever the machine happens to have, which is the failure
-# this split exists to prevent. `uvx` covers Python CLI tools: yamllint is the
-# only one, and it is deliberately not installed on the host.
+# this split exists to prevent. Repository-wide tools use the project lock.
 
 # Show the task surface.
 default:
@@ -45,6 +41,7 @@ setup:
         printf 'setup: cloud agents run `bash scripts/cloud-environment-setup.sh` instead\n' >&2
         exit 1
     fi
+    uv sync --locked
     command -v docker >/dev/null 2>&1 || printf 'setup: docker absent - the image lanes in `just ci` will fail\n' >&2
 
 # Prepare the locked source toolchain for Cursor without running the test suites.
@@ -61,11 +58,12 @@ cloud-bootstrap: setup
     for script in {{ locked_scripts }}; do
         uv sync --locked --script "$script"
     done
-    uvx yamllint@{{ yamllint_version }} --version
+    uv run --locked yamllint --version
 
-# Format Go sources and this justfile in place, then refresh generated copies.
+# Format Python, Go and this justfile in place, then refresh generated copies.
 [group('check')]
 fmt: && gen
+    uv run --locked ruff format .
     gofmt -w {{ go_source_modules }} grafana_pdc/tests/fixtures
     just --fmt
 
@@ -73,6 +71,7 @@ fmt: && gen
 [group('check')]
 [no-exit-message]
 fmt-check:
+    uv run --locked ruff format --check .
     just --fmt --check
     unformatted="$(gofmt -l {{ go_source_modules }} grafana_pdc/tests/fixtures)"; if [ -n "$unformatted" ]; then printf 'unformatted Go sources:\n%s\n' "$unformatted" >&2; exit 1; fi
 
@@ -82,11 +81,12 @@ fmt-check:
 vet:
     for module in {{ go_source_modules }}; do (cd "$module" && go vet ./...); done
 
-# Lint every YAML file and every tracked shell script, including the s6 services.
+# Lint Python, repository YAML and tracked shell scripts, including the s6 services.
 [group('check')]
 [no-exit-message]
 lint:
-    uvx yamllint@{{ yamllint_version }} --strict .
+    uv run --locked ruff check .
+    uv run --locked yamllint --strict .
     shellcheck -x --source-path=SCRIPTDIR \
         shared/lib/ha-validate.sh \
         tests/shared_validate_lib_test.sh \
@@ -113,16 +113,22 @@ lint:
         grafana_pdc/tests/fixtures/bashio \
         grafana_pdc/tests/fixtures/fake-pdc
 
+# Type-check project-owned Python.
+[group('check')]
+[no-exit-message]
+typecheck:
+    uv run --locked ty check .
+
 # Rewrite every generated copy from its source tree.
 [group('gen')]
 gen:
     python3 scripts/sync_shared_lib.py
     python3 scripts/sync_synthetic_monitoring_variants.py
 
-# Re-resolve every PEP 723 script lockfile. Run after changing a script's
-# dependencies; `uv run --locked` fails until the lockfile matches the header.
+# Re-resolve project and standalone script locks after dependency changes.
 [group('gen')]
 lock:
+    uv lock
     for script in {{ locked_scripts }}; do uv lock --script "$script"; done
 
 # Fail when a generated copy has drifted from its source.
@@ -264,7 +270,7 @@ test-sm-image:
 
 # Run the toolchain-only pre-commit gate.
 [group('check')]
-check: fmt-check lint vet gen-check test
+check: fmt-check lint typecheck vet gen-check test
 
 # Docker daemon required by test-pdc-image, test-alloy-image, test-alloy-init, and test-sm-image.
 # Run the CI-equivalent gate (Linux with AppArmor and passwordless sudo required).
