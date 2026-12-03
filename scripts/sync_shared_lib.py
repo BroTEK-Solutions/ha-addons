@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Copy the shared option validators into each App rootfs that uses them.
 
 The image build context is the App directory, so a Dockerfile cannot COPY from
@@ -13,7 +12,6 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
-
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "shared" / "lib" / "ha-validate.sh"

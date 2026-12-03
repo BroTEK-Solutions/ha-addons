@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
@@ -13,7 +12,6 @@ import sys
 from pathlib import Path
 
 import yaml
-
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 APP_DIR = REPOSITORY_ROOT / "alloy"

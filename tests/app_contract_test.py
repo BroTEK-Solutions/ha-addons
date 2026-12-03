@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
@@ -27,7 +26,6 @@ import sys
 from pathlib import Path
 
 import yaml
-
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 APPS = ("alloy", "grafana_pdc", "grafana_sm", "grafana_sm_browser")
