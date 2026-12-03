@@ -119,7 +119,7 @@ def synchronize(check: bool) -> int:
         print("Generated Synthetic Monitoring files are stale:", file=sys.stderr)
         for path in stale:
             print(f"  {path}", file=sys.stderr)
-        print("Run: python3 scripts/sync_synthetic_monitoring_variants.py", file=sys.stderr)
+        print("Run: just gen", file=sys.stderr)
         return 1
     if stale:
         print(f"Synchronized {len(stale)} generated files")

@@ -18,15 +18,8 @@ package = false
 [tool.ruff]
 extend = ".github/python/ruff.toml"
 
-[tool.ruff.per-file-target-version]
-# Standalone tests and stdlib helpers also run outside the tooling environment.
-"scripts/*.py" = "py311"
-"tests/*.py" = "py311"
-"alloy/tests/*.py" = "py311"
-"grafana_pdc/tests/*.py" = "py311"
-
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
-"pip" = { msg = "Use uv for Python dependencies; declare standalone script imports in PEP 723 metadata." }
+"pip" = { msg = "Use uv for Python dependencies; pin project imports in the dev dependency group." }
 "ensurepip" = { msg = "Use uv to provision Python dependencies instead of bootstrapping pip." }
 
 [tool.ty.analysis]

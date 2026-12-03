@@ -12,9 +12,9 @@ facts is edited here; changes to the rest go to that repository.
 
 <!-- vended:repo-facts:begin -->
 ha-addons builds Home Assistant Apps (add-ons): Alloy, Grafana PDC and the two Grafana Synthetic
-Monitoring variants. `just setup` downloads the Go module dependencies and expects Go, Node.js, Python 3,
-`uv`, `gofmt` and `shellcheck` on the machine; the linters `just check` runs are fetched at pinned versions
-on first use. `just --list` shows every task.
+Monitoring variants. `just setup` downloads Go module dependencies and expects Go, Node.js, `uv`,
+`gofmt` and `shellcheck` on the machine. `uv` selects Python 3.15 and installs the pinned tools from
+the project lock. `just --list` shows every task.
 
 `just check` is the toolchain-only gate: format, lint, vet, generated-file and unit checks, with no Docker.
 `just ci` adds the image and AppArmor legs (`test-pdc-image`, `test-alloy-image` and the rest). They need

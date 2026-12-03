@@ -166,14 +166,17 @@ subject on `main`** - so the title needs the prefix. Scope by App: `fix(alloy):`
 **`.yamllint` caps lines at 120 and ignores only `.git/`.** Every YAML file anywhere in the tree is
 linted, tooling config included.
 
-**Python dependencies come from uv, never pip.** A script importing outside the standard library
-declares it in a PEP 723 `# /// script` header and runs under `uv run`; a pure-stdlib script stays on
-bare `python3`. Adding a third-party import means adding the header and switching the justfile
-invocation in the same change, or the script silently depends on whatever the machine happens to
-have - and `pip install --user` cannot rescue it on macOS, where PEP 668 refuses it outright. `uvx`
-covers Python CLI tools; `yamllint` is the only one and is deliberately not installed on the host.
-`tests/repository_workflow_contract_test.py` enforces all of this, including that no `pip install`
-returns to the justfile, the builder workflow or the cloud provisioning script.
+**Repository Python uses the locked 3.15 project, not the host interpreter.** From the checkout,
+run utilities and test scripts with `uv run --locked python <script>`. Pin new imports outside the
+standard library in the dev dependency group and refresh `uv.lock` with `just lock`. This prevents
+a script from working only on machines that happen to have a package installed. The workflow
+contract checks these rules and forbids pip installs in the justfile, builder and cloud setup.
+Cloud setup uses the checkout containing the setup script, not the calling directory's project.
+
+This floor covers development and CI, including host-side image checks. No owned Python runs in
+an App image: the Dockerfiles build Go programs and use the upstream Home Assistant or Grafana
+bases and their runtime. The upstream Home Assistant development container also stays unchanged;
+its own bootstrap is not a repository Python utility. Vended privacy tooling follows the hub.
 
 **`actions/setup-go` needs both `cache: true` and its own `cache-dependency-path`.** The valuable
 half is `GOCACHE`, not the module cache - compiling the stdlib cold costs 10-20s per module, so "no external

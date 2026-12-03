@@ -71,9 +71,9 @@ provider's environment settings (and disable Codex automatic setup):
 bash scripts/cloud-environment-setup.sh
 ```
 
-Codex's universal image and Claude Code's Ubuntu cloud environment supply Python, Node.js, Go, and
-normally Docker. The script supports Codex's non-root setup user and Claude Code's root setup user,
-verifies the available toolchain, and reports when Docker-backed tests cannot run.
+The cloud image must supply `uv`, Node.js and Go. The setup script uses the repository lock to
+prepare Python 3.15 and its tools instead of using the host Python. It supports both a non-root
+and a root setup user and reports when Docker-backed tests cannot run.
 
 ## License
 
