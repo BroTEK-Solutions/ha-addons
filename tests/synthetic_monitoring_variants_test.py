@@ -1,7 +1,3 @@
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pyyaml"]
-# ///
 """Contracts for generated Grafana Synthetic Monitoring App variants."""
 
 from __future__ import annotations

@@ -242,6 +242,9 @@ jobs:
         with:
           just-version: '1.59.0'
 
+      - name: Set up uv
+        uses: rknightion/.github/.github/actions/setup-uv@47daba3c58a92980a69a843ce966a3d3e6192ab5 # v1.42.2
+
       # Same pair as the Alloy lane, and needed for the same reason: the two
       # Actions cache variables reach `uses:` steps only, and the default docker
       # driver cannot export every cache backend. This lane builds two images, so
@@ -298,6 +301,9 @@ jobs:
         id: apps
         uses: home-assistant/actions/helpers/find-addons@86d4564712fa02543c808e3a693dd04f9d3f8361 # commit: 86d4564712fa02543c808e3a693dd04f9d3f8361
 
+      - name: Set up uv
+        uses: rknightion/.github/.github/actions/setup-uv@47daba3c58a92980a69a843ce966a3d3e6192ab5 # v1.42.2
+
       - name: Select changed Apps
         id: filter
         shell: bash
@@ -334,7 +340,7 @@ jobs:
             for app in "${changed_apps[@]}"; do
               publish=false
               if [[ "$EVENT_NAME" == "push" && "$TRIGGER_REF" == "refs/heads/main" ]]; then
-                publish=$(python3 scripts/app_version_changed.py "$BASE_SHA" "$HEAD_SHA" "$app")
+                publish=$(uv run --locked python scripts/app_version_changed.py "$BASE_SHA" "$HEAD_SHA" "$app")
               fi
               app_matrix+=("$(jq -nc \
                 --arg app "$app" \

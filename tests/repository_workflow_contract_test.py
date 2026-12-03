@@ -1,7 +1,3 @@
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pyyaml"]
-# ///
 """Regression checks for the multi-App build and test orchestration."""
 
 from __future__ import annotations
@@ -58,46 +54,35 @@ def third_party_imports(source: str) -> set[str]:
 
 
 def check_python_invocation(justfile: str) -> None:
-    """Nothing may depend on a package that happens to be installed on the machine.
+    """Run owned scripts on the same locked interpreter and direct dependencies."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    if (
+        project["project"]["requires-python"] != ">=3.15"
+        or (ROOT / ".python-version").read_text().strip() != "3.15"
+        or project["tool"]["ruff"].get("per-file-target-version")
+    ):
+        fail("repository Python must use the 3.15 floor without per-file Ruff overrides")
 
-    A script that imports outside the standard library declares those imports in
-    a PEP 723 header and is run with `uv run`, so it carries its own environment.
-    A pure-stdlib script stays on bare `python3` and needs nothing. The failure
-    this pins is silent: adding `import yaml` to a `python3` script works on a
-    machine that already has it and breaks everywhere else, and pip cannot fix
-    that on macOS at all, because PEP 668 refuses `pip install --user` against
-    the system Python.
-    """
+    dev_requirements = project["dependency-groups"]["dev"]
     for script in sorted(ROOT.glob("**/*.py")):
         relative_path = script.relative_to(ROOT)
         if relative_path.parts[0] in {".git", ".venv"}:
             continue
         relative = relative_path.as_posix()
         source = script.read_text()
-        declared = "# /// script" in source
-        imports = third_party_imports(source)
-        if imports and not declared:
-            fail(f"{relative} imports {sorted(imports)} without a PEP 723 header")
-        if declared and not imports:
-            fail(f"{relative} declares dependencies it does not import")
-        if declared:
-            # Only the text between the markers, so a dependency name that also
-            # appears in the body cannot stand in for a missing declaration.
-            header = source.split("# /// script", 1)[1].split("# ///", 1)[0]
-            for module in imports:
-                wanted = "pyyaml" if module == "yaml" else module
-                if f'"{wanted}"' not in header:
-                    fail(f"{relative} imports {module} without declaring {wanted}")
-            lock = script.with_name(script.name + ".lock")
-            if not lock.is_file():
-                fail(f"{relative} declares dependencies without a committed lockfile")
+        for module in third_party_imports(source):
+            distribution = "pyyaml" if module == "yaml" else module
+            if not any(
+                requirement.startswith(f"{distribution}==") for requirement in dev_requirements
+            ):
+                fail(f"{relative} imports {module} without pinning {distribution} in the project")
         if relative not in justfile:
             continue
-        wanted, unwanted = ("uv run --locked", "python3") if imports else ("python3", "uv run")
-        if f"{wanted} {relative}" not in justfile:
-            fail(f"the justfile must invoke {relative} with `{wanted}`")
-        if f"{unwanted} {relative}" in justfile:
-            fail(f"the justfile must not invoke {relative} with `{unwanted}`")
+        for line in justfile.splitlines():
+            if line.lstrip().startswith("#"):
+                continue
+            if relative in line and f"uv run --locked python {relative}" not in line:
+                fail(f"the justfile must invoke {relative} with `uv run --locked python`")
 
     for path in (
         "justfile",
@@ -106,6 +91,24 @@ def check_python_invocation(justfile: str) -> None:
     ):
         if "pip install" in (ROOT / path).read_text():
             fail(f"{path} must provision Python through uv, not pip")
+
+
+def check_python_ci(jobs: dict) -> None:
+    """The jobs invoking Python must not rely on the runner's ambient interpreter."""
+    for job, key, value in (
+        ("init", "id", "filter"),
+        ("synthetic-monitoring-test", "run", "just test-sm-image </dev/null"),
+    ):
+        steps = jobs[job]["steps"]
+        setup = pinned_action(steps, "rknightion/.github/.github/actions/setup-uv", job)
+        consumers = [step for step in steps if step.get(key) == value]
+        if (
+            len(consumers) != 1
+            or steps.index(setup) >= steps.index(consumers[0])
+            or setup.get("if")
+            or setup.get("continue-on-error")
+        ):
+            fail(f"{job} must set up uv before its locked Python command")
 
 
 def check_app_lint_results(steps: list[dict]) -> None:
@@ -286,6 +289,9 @@ def check_queued_publication_selection(caller: dict) -> None:
         repository.write(
             "scripts/app_version_changed.py", (ROOT / "scripts/app_version_changed.py").read_text()
         )
+        for name in ("pyproject.toml", ".python-version", "uv.lock"):
+            repository.write(name, (ROOT / name).read_text())
+        repository.write(".gitignore", "/.venv/\n")
         repository.write("example/config.yaml", 'version: "1.0.0"\n')
         base = repository.commit("initial")
         selector = next(
@@ -538,22 +544,22 @@ def main() -> None:
         "shellcheck -x --source-path=SCRIPTDIR",
         "bash tests/shared_validate_lib_test.sh",
         "(cd shared/reporter && go test ./...)",
-        "uv run --locked tests/app_metadata_contract_test.py",
-        "uv run --locked tests/app_contract_test.py",
-        "python3 tests/app_version_changed_test.py",
-        "python3 tests/renovate_config_contract_test.py",
-        "uv run --locked tests/repository_workflow_contract_test.py",
-        "uv run --locked tests/synthetic_monitoring_variants_test.py",
-        "python3 scripts/sync_shared_lib.py --check",
-        "python3 scripts/sync_synthetic_monitoring_variants.py --check",
-        "uv run --locked grafana_pdc/tests/config-schema.test.py",
-        "python3 grafana_pdc/tests/image-contract.test.py",
+        "uv run --locked python tests/app_metadata_contract_test.py",
+        "uv run --locked python tests/app_contract_test.py",
+        "uv run --locked python tests/app_version_changed_test.py",
+        "uv run --locked python tests/renovate_config_contract_test.py",
+        "uv run --locked python tests/repository_workflow_contract_test.py",
+        "uv run --locked python tests/synthetic_monitoring_variants_test.py",
+        "uv run --locked python scripts/sync_shared_lib.py --check",
+        "uv run --locked python scripts/sync_synthetic_monitoring_variants.py --check",
+        "uv run --locked python grafana_pdc/tests/config-schema.test.py",
+        "uv run --locked python grafana_pdc/tests/image-contract.test.py",
         "(cd grafana_pdc/ui && go test ./...)",
         "bash grafana_pdc/tests/service.test.sh",
         "just image grafana_pdc local/ha-grafana-pdc:smoke",
         "bash grafana_pdc/tests/image-smoke.test.sh local/ha-grafana-pdc:smoke",
-        "uv run --locked alloy/tests/config-schema.test.py",
-        "python3 alloy/tests/image-contract.test.py",
+        "uv run --locked python alloy/tests/config-schema.test.py",
+        "uv run --locked python alloy/tests/image-contract.test.py",
         "(cd alloy/ui && go test ./...)",
         "node alloy/tests/ui-static.test.mjs",
         "bash alloy/tests/generate-config.test.sh",
@@ -564,8 +570,8 @@ def main() -> None:
         "(cd synthetic_monitoring_shared/ui && go test ./...)",
         "just image grafana_sm local/ha-grafana-sm:smoke",
         "just image grafana_sm_browser local/ha-grafana-sm-browser:smoke",
-        "python3 tests/synthetic_monitoring_image_smoke_test.py local/ha-grafana-sm:smoke standard",
-        "python3 tests/synthetic_monitoring_image_smoke_test.py local/ha-grafana-sm-browser:smoke browser",
+        "uv run --locked python tests/synthetic_monitoring_image_smoke_test.py local/ha-grafana-sm:smoke standard",
+        "uv run --locked python tests/synthetic_monitoring_image_smoke_test.py local/ha-grafana-sm-browser:smoke browser",
     )
     for command in expected_justfile_commands:
         if command not in justfile:
@@ -576,6 +582,7 @@ def main() -> None:
         if not any(re.fullmatch(rf"{tool}==[0-9]+\.[0-9]+\.[0-9]+", dep) for dep in dev_deps):
             fail(f"pin {tool} to an exact version in the dev dependency group")
     check_python_invocation(justfile)
+    check_python_ci(jobs)
 
     # Every image build routes through the `image` recipe, which is the only
     # place the layer cache is configured. Both halves of it are load-bearing.
@@ -654,7 +661,7 @@ def main() -> None:
     if blanket_publish_guard in caller:
         fail("an ordinary main push must not overwrite an existing stable App version")
     for required in (
-        "python3 scripts/app_version_changed.py",
+        "uv run --locked python scripts/app_version_changed.py",
         "BASE_SHA: ${{ github.event.before }}",
         "HEAD_SHA: ${{ github.sha }}",
         "TRIGGER_REF: ${{ github.ref }}",

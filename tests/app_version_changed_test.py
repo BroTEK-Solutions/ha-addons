@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -36,7 +37,7 @@ class TemporaryRepository:
         self, base: str, head: str, app: str = "example"
     ) -> subprocess.CompletedProcess[str]:
         return self._run(
-            "python3",
+            sys.executable,
             str(DETECTOR),
             base,
             head,

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Check the Alloy image and S6 wiring needed by the ingress UI."""
 
 import re
