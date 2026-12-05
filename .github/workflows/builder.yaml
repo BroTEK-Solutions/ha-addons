@@ -44,7 +44,7 @@ jobs:
           python-version: "3.15"
 
       - name: Set up uv
-        uses: rknightion/.github/.github/actions/setup-uv@19e19a3020965abc8c033b2f9a045e3f520b264c # v1.42.4
+        uses: rknightion/.github/.github/actions/setup-uv@ded092eb0d69fd0f1a7581c8d8f1f74919b56abc # v1.42.5
 
       - name: Sync locked Python tools
         run: uv sync --locked </dev/null
@@ -243,7 +243,7 @@ jobs:
           just-version: '1.59.0'
 
       - name: Set up uv
-        uses: rknightion/.github/.github/actions/setup-uv@19e19a3020965abc8c033b2f9a045e3f520b264c # v1.42.4
+        uses: rknightion/.github/.github/actions/setup-uv@ded092eb0d69fd0f1a7581c8d8f1f74919b56abc # v1.42.5
 
       # Same pair as the Alloy lane, and needed for the same reason: the two
       # Actions cache variables reach `uses:` steps only, and the default docker
@@ -302,7 +302,7 @@ jobs:
         uses: home-assistant/actions/helpers/find-addons@86d4564712fa02543c808e3a693dd04f9d3f8361 # commit: 86d4564712fa02543c808e3a693dd04f9d3f8361
 
       - name: Set up uv
-        uses: rknightion/.github/.github/actions/setup-uv@19e19a3020965abc8c033b2f9a045e3f520b264c # v1.42.4
+        uses: rknightion/.github/.github/actions/setup-uv@ded092eb0d69fd0f1a7581c8d8f1f74919b56abc # v1.42.5
 
       - name: Select changed Apps
         id: filter
@@ -385,7 +385,7 @@ jobs:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@19e19a3020965abc8c033b2f9a045e3f520b264c # v1.42.4
+    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@ded092eb0d69fd0f1a7581c8d8f1f74919b56abc # v1.42.5
 
   # The Backlog.md board is retired: issues are the queue. A pull request may delete files under
   # backlog/ (or backlog.config.yml) or move them out, never add or change one. Reads the file list
