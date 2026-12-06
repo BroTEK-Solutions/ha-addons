@@ -101,7 +101,7 @@ jobs:
       contents: read
       security-events: write # Required to upload zizmor SARIF findings.
       actions: read # Required to read workflow metadata during the audit.
-    uses: rknightion/.github/.github/workflows/zizmor.yml@90bf1d6c99c35349ab32b14d115dddee2f04b021 # v1.45.0
+    uses: rknightion/.github/.github/workflows/zizmor.yml@8246dbad9f85d21485648e11f4ca691ff2def753 # v1.45.1
     with:
       enforce: true # A pull request fails on any finding; push runs upload SARIF instead.
 
@@ -113,4 +113,4 @@ jobs:
     permissions:
       contents: read
       security-events: write # Required to upload Docker scan SARIF findings.
-    uses: rknightion/.github/.github/workflows/docker-security.yml@90bf1d6c99c35349ab32b14d115dddee2f04b021 # v1.45.0
+    uses: rknightion/.github/.github/workflows/docker-security.yml@8246dbad9f85d21485648e11f4ca691ff2def753 # v1.45.1
