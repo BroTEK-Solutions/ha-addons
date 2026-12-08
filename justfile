@@ -5,25 +5,10 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 # written by scripts/sync_shared_lib.py or
 # scripts/sync_synthetic_monitoring_variants.py; formatting or linting those
 # reports every finding twice and is reverted by the next `just gen`.
-# Python scripts that declare PEP 723 dependencies and therefore carry a
-# committed `.lock` beside them. `just lock` regenerates every one.
-locked_scripts := "tests/app_metadata_contract_test.py tests/app_contract_test.py tests/repository_workflow_contract_test.py tests/synthetic_monitoring_variants_test.py grafana_pdc/tests/config-schema.test.py alloy/tests/config-schema.test.py"
-
-# renovate: datasource=pypi depName=yamllint
-yamllint_version := "1.38.0"
-
 go_source_modules := "alloy/ui grafana_pdc/ui shared/reporter synthetic_monitoring_shared/launcher synthetic_monitoring_shared/ui"
 
-# Python is invoked two ways, and which one a script gets is decided by the
-# script, not by taste. A script that imports anything outside the standard
-# library declares it in a PEP 723 `# /// script` header and is run with
-# `uv run`, so it carries its own environment and nothing has to be installed
-# ahead of it. A pure-stdlib script stays on bare `python3` because it needs no
-# environment at all. Adding a third-party import to a `python3` script means
-# adding the header and moving it to `uv run` in the same change - otherwise it
-# silently depends on whatever the machine happens to have, which is the failure
-# this split exists to prevent. `uvx` covers Python CLI tools: yamllint is the
-# only one, and it is deliberately not installed on the host.
+# The project lock covers all Python utilities, including stdlib-only scripts.
+# This keeps their interpreter and dependencies the same on laptops and in CI.
 
 # Show the task surface.
 default:
@@ -37,7 +22,7 @@ setup:
         (cd "$module" && go mod download)
     done
     missing=()
-    for tool in python3 node go gofmt uv shellcheck; do
+    for tool in node go gofmt uv shellcheck; do
         command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
     done
     if ((${#missing[@]})); then
@@ -45,6 +30,7 @@ setup:
         printf 'setup: cloud agents run `bash scripts/cloud-environment-setup.sh` instead\n' >&2
         exit 1
     fi
+    uv sync --locked
     command -v docker >/dev/null 2>&1 || printf 'setup: docker absent - the image lanes in `just ci` will fail\n' >&2
 
 # Prepare the locked source toolchain for Cursor without running the test suites.
@@ -58,14 +44,12 @@ cloud-bootstrap: setup
         mkdir -p "$output"
         (cd "$module" && go test -c -o "$output/" ./...)
     done
-    for script in {{ locked_scripts }}; do
-        uv sync --locked --script "$script"
-    done
-    uvx yamllint@{{ yamllint_version }} --version
+    uv run --locked yamllint --version
 
-# Format Go sources and this justfile in place, then refresh generated copies.
+# Format Python, Go and this justfile in place, then refresh generated copies.
 [group('check')]
 fmt: && gen
+    uv run --locked ruff format .
     gofmt -w {{ go_source_modules }} grafana_pdc/tests/fixtures
     just --fmt
 
@@ -73,6 +57,7 @@ fmt: && gen
 [group('check')]
 [no-exit-message]
 fmt-check:
+    uv run --locked ruff format --check .
     just --fmt --check
     unformatted="$(gofmt -l {{ go_source_modules }} grafana_pdc/tests/fixtures)"; if [ -n "$unformatted" ]; then printf 'unformatted Go sources:\n%s\n' "$unformatted" >&2; exit 1; fi
 
@@ -82,11 +67,12 @@ fmt-check:
 vet:
     for module in {{ go_source_modules }}; do (cd "$module" && go vet ./...); done
 
-# Lint every YAML file and every tracked shell script, including the s6 services.
+# Lint Python, repository YAML and tracked shell scripts, including the s6 services.
 [group('check')]
 [no-exit-message]
 lint:
-    uvx yamllint@{{ yamllint_version }} --strict .
+    uv run --locked ruff check .
+    uv run --locked yamllint --strict .
     shellcheck -x --source-path=SCRIPTDIR \
         shared/lib/ha-validate.sh \
         tests/shared_validate_lib_test.sh \
@@ -113,24 +99,29 @@ lint:
         grafana_pdc/tests/fixtures/bashio \
         grafana_pdc/tests/fixtures/fake-pdc
 
+# Type-check project-owned Python.
+[group('check')]
+[no-exit-message]
+typecheck:
+    uv run --locked ty check .
+
 # Rewrite every generated copy from its source tree.
 [group('gen')]
 gen:
-    python3 scripts/sync_shared_lib.py
-    python3 scripts/sync_synthetic_monitoring_variants.py
+    uv run --locked python scripts/sync_shared_lib.py
+    uv run --locked python scripts/sync_synthetic_monitoring_variants.py
 
-# Re-resolve every PEP 723 script lockfile. Run after changing a script's
-# dependencies; `uv run --locked` fails until the lockfile matches the header.
+# Re-resolve the project lock after dependency changes.
 [group('gen')]
 lock:
-    for script in {{ locked_scripts }}; do uv lock --script "$script"; done
+    uv lock
 
 # Fail when a generated copy has drifted from its source.
 [group('gen')]
 [no-exit-message]
 gen-check:
-    python3 scripts/sync_shared_lib.py --check
-    python3 scripts/sync_synthetic_monitoring_variants.py --check
+    uv run --locked python scripts/sync_shared_lib.py --check
+    uv run --locked python scripts/sync_synthetic_monitoring_variants.py --check
 
 # Run every test that needs only the language toolchain.
 [group('check')]
@@ -169,26 +160,26 @@ test-repo:
     }
     step 'shared validator library' bash tests/shared_validate_lib_test.sh
     step 'go test shared/reporter' bash -c '(cd shared/reporter && go test ./...)'
-    step 'app_metadata_contract' uv run --locked tests/app_metadata_contract_test.py
-    step 'app_contract' uv run --locked tests/app_contract_test.py
-    step 'app_version_changed' python3 tests/app_version_changed_test.py
-    step 'renovate_config_contract' python3 tests/renovate_config_contract_test.py
+    step 'app_metadata_contract' uv run --locked python tests/app_metadata_contract_test.py
+    step 'app_contract' uv run --locked python tests/app_contract_test.py
+    step 'app_version_changed' uv run --locked python tests/app_version_changed_test.py
+    step 'renovate_config_contract' uv run --locked python tests/renovate_config_contract_test.py
     step 'repository_workflow_contract' just test-workflows
-    step 'synthetic_monitoring_variants' uv run --locked tests/synthetic_monitoring_variants_test.py
+    step 'synthetic_monitoring_variants' uv run --locked python tests/synthetic_monitoring_variants_test.py
     printf 'timing %6sms  TOTAL test-repo\n' "$(( $(now_ms) - started ))" >&2
 
 # Validate workflow behavior, including publication queues unsupported by the pinned linter.
 [group('check')]
 [no-exit-message]
 test-workflows:
-    uv run --locked tests/repository_workflow_contract_test.py
+    uv run --locked python tests/repository_workflow_contract_test.py
 
 # Run Grafana PDC's schema, image-contract, and status-page tests.
 [group('check')]
 [no-exit-message]
 test-pdc:
-    uv run --locked grafana_pdc/tests/config-schema.test.py
-    python3 grafana_pdc/tests/image-contract.test.py
+    uv run --locked python grafana_pdc/tests/config-schema.test.py
+    uv run --locked python grafana_pdc/tests/image-contract.test.py
     (cd grafana_pdc/ui && go test ./...)
 
 # Run Grafana PDC's Docker-backed service and complete-image tests.
@@ -212,8 +203,8 @@ test-pdc-apparmor:
 [group('check')]
 [no-exit-message]
 test-alloy:
-    uv run --locked alloy/tests/config-schema.test.py
-    python3 alloy/tests/image-contract.test.py
+    uv run --locked python alloy/tests/config-schema.test.py
+    uv run --locked python alloy/tests/image-contract.test.py
     (cd alloy/ui && go test ./...)
     node alloy/tests/ui-static.test.mjs
     bash alloy/tests/generate-config.test.sh
@@ -259,12 +250,12 @@ test-sm:
 test-sm-image:
     just image grafana_sm local/ha-grafana-sm:smoke
     just image grafana_sm_browser local/ha-grafana-sm-browser:smoke
-    python3 tests/synthetic_monitoring_image_smoke_test.py local/ha-grafana-sm:smoke standard
-    python3 tests/synthetic_monitoring_image_smoke_test.py local/ha-grafana-sm-browser:smoke browser
+    uv run --locked python tests/synthetic_monitoring_image_smoke_test.py local/ha-grafana-sm:smoke standard
+    uv run --locked python tests/synthetic_monitoring_image_smoke_test.py local/ha-grafana-sm-browser:smoke browser
 
 # Run the toolchain-only pre-commit gate.
 [group('check')]
-check: fmt-check lint vet gen-check test
+check: fmt-check lint typecheck vet gen-check test
 
 # Docker daemon required by test-pdc-image, test-alloy-image, test-alloy-init, and test-sm-image.
 # Run the CI-equivalent gate (Linux with AppArmor and passwordless sudo required).

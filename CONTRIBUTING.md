@@ -12,9 +12,9 @@ facts is edited here; changes to the rest go to that repository.
 
 <!-- vended:repo-facts:begin -->
 ha-addons builds Home Assistant Apps (add-ons): Alloy, Grafana PDC and the two Grafana Synthetic
-Monitoring variants. `just setup` downloads the Go module dependencies and expects Go, Node.js, Python 3,
-`uv`, `gofmt` and `shellcheck` on the machine; the linters `just check` runs are fetched at pinned versions
-on first use. `just --list` shows every task.
+Monitoring variants. `just setup` downloads Go module dependencies and expects Go, Node.js, `uv`,
+`gofmt` and `shellcheck` on the machine. `uv` selects Python 3.15 and installs the pinned tools from
+the project lock. `just --list` shows every task.
 
 `just check` is the toolchain-only gate: format, lint, vet, generated-file and unit checks, with no Docker.
 `just ci` adds the image and AppArmor legs (`test-pdc-image`, `test-alloy-image` and the rest). They need
@@ -61,12 +61,12 @@ The docs are the root `README.md` and each App's own `DOCS.md`; maintainer notes
     change. A maintainer adds the acceptance evidence and closes the issue.
   - `Task: none, <reason>` when there is no issue.
 - Do not write a closing keyword (`Closes #N`, `Fixes #N` and the like) anywhere in the body, prose
-  included. Closing an issue is a maintainer's step, and it needs an acceptance evidence table the
-  repository's check reads.
+  included. Closing an issue is a maintainer's step, and it needs evidence the repository's check
+  reads.
 - Maintainers, and the owner's coding agents, write `Closes #N` for each issue the pull request
-  completes, with the "Acceptance evidence" table: one row for each acceptance criterion of that
-  issue, its text copied word for word, an evidence class (`code`, `live` or `browser`) and the
-  proof, with any repository path in backticks. The `commit-and-pr` skill has the format. A pull
+  completes, with one line of its own that starts `Evidence:` and names a command and its result
+  (`Evidence: just check exit 0 on the head`). The longer "Acceptance evidence" table is still
+  accepted in its place. The `commit-and-pr` skill has both formats. A pull
   request that changes `.github/workflows/` or `.github/actions/` never carries a closing keyword:
   it says `Task: none, <reason>` (a `Refs #N` beside it is fine) and the issue is closed by hand
   after the merge.

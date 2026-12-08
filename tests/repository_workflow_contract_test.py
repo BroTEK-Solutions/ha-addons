@@ -1,8 +1,3 @@
-#!/usr/bin/env python3
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pyyaml"]
-# ///
 """Regression checks for the multi-App build and test orchestration."""
 
 from __future__ import annotations
@@ -15,14 +10,17 @@ import runpy
 import struct
 import subprocess
 import sys
+import tomllib
 from datetime import date
 from pathlib import Path
+from typing import NoReturn
 
 import yaml
 
-
 ROOT = Path(__file__).resolve().parents[1]
-def fail(message: str) -> None:
+
+
+def fail(message: str) -> NoReturn:
     print(f"FAIL: {message}", file=sys.stderr)
     raise SystemExit(1)
 
@@ -56,45 +54,35 @@ def third_party_imports(source: str) -> set[str]:
 
 
 def check_python_invocation(justfile: str) -> None:
-    """Nothing may depend on a package that happens to be installed on the machine.
+    """Run owned scripts on the same locked interpreter and direct dependencies."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    if (
+        project["project"]["requires-python"] != ">=3.15"
+        or (ROOT / ".python-version").read_text().strip() != "3.15"
+        or project["tool"]["ruff"].get("per-file-target-version")
+    ):
+        fail("repository Python must use the 3.15 floor without per-file Ruff overrides")
 
-    A script that imports outside the standard library declares those imports in
-    a PEP 723 header and is run with `uv run`, so it carries its own environment.
-    A pure-stdlib script stays on bare `python3` and needs nothing. The failure
-    this pins is silent: adding `import yaml` to a `python3` script works on a
-    machine that already has it and breaks everywhere else, and pip cannot fix
-    that on macOS at all, because PEP 668 refuses `pip install --user` against
-    the system Python.
-    """
+    dev_requirements = project["dependency-groups"]["dev"]
     for script in sorted(ROOT.glob("**/*.py")):
-        if ".git" in script.parts:
+        relative_path = script.relative_to(ROOT)
+        if relative_path.parts[0] in {".git", ".venv"}:
             continue
-        relative = script.relative_to(ROOT).as_posix()
+        relative = relative_path.as_posix()
         source = script.read_text()
-        declared = "# /// script" in source
-        imports = third_party_imports(source)
-        if imports and not declared:
-            fail(f"{relative} imports {sorted(imports)} without a PEP 723 header")
-        if declared and not imports:
-            fail(f"{relative} declares dependencies it does not import")
-        if declared:
-            # Only the text between the markers, so a dependency name that also
-            # appears in the body cannot stand in for a missing declaration.
-            header = source.split("# /// script", 1)[1].split("# ///", 1)[0]
-            for module in imports:
-                wanted = "pyyaml" if module == "yaml" else module
-                if f'"{wanted}"' not in header:
-                    fail(f"{relative} imports {module} without declaring {wanted}")
-            lock = script.with_name(script.name + ".lock")
-            if not lock.is_file():
-                fail(f"{relative} declares dependencies without a committed lockfile")
+        for module in third_party_imports(source):
+            distribution = "pyyaml" if module == "yaml" else module
+            if not any(
+                requirement.startswith(f"{distribution}==") for requirement in dev_requirements
+            ):
+                fail(f"{relative} imports {module} without pinning {distribution} in the project")
         if relative not in justfile:
             continue
-        wanted, unwanted = ("uv run --locked", "python3") if imports else ("python3", "uv run")
-        if f"{wanted} {relative}" not in justfile:
-            fail(f"the justfile must invoke {relative} with `{wanted}`")
-        if f"{unwanted} {relative}" in justfile:
-            fail(f"the justfile must not invoke {relative} with `{unwanted}`")
+        for line in justfile.splitlines():
+            if line.lstrip().startswith("#"):
+                continue
+            if relative in line and f"uv run --locked python {relative}" not in line:
+                fail(f"the justfile must invoke {relative} with `uv run --locked python`")
 
     for path in (
         "justfile",
@@ -105,9 +93,31 @@ def check_python_invocation(justfile: str) -> None:
             fail(f"{path} must provision Python through uv, not pip")
 
 
+def check_python_ci(jobs: dict) -> None:
+    """The jobs invoking Python must not rely on the runner's ambient interpreter."""
+    for job, key, value in (
+        ("init", "id", "filter"),
+        ("synthetic-monitoring-test", "run", "just test-sm-image </dev/null"),
+    ):
+        steps = jobs[job]["steps"]
+        setup = pinned_action(steps, "rknightion/.github/.github/actions/setup-uv", job)
+        consumers = [step for step in steps if step.get(key) == value]
+        if (
+            len(consumers) != 1
+            or steps.index(setup) >= steps.index(consumers[0])
+            or setup.get("if")
+            or setup.get("continue-on-error")
+        ):
+            fail(f"{job} must set up uv before its locked Python command")
+
+
 def check_app_lint_results(steps: list[dict]) -> None:
     """Every App gets diagnostics, but continuing past a linter never hides failure."""
-    linters = [step for step in steps if str(step.get("uses", "")).startswith("frenck/action-addon-linter@")]
+    linters = [
+        step
+        for step in steps
+        if str(step.get("uses", "")).startswith("frenck/action-addon-linter@")
+    ]
     apps = {"alloy", "grafana_pdc", "grafana_sm", "grafana_sm_browser"}
     if {step.get("with", {}).get("path", "").removeprefix("./") for step in linters} != apps:
         fail("metadata lint must cover all four Apps")
@@ -115,7 +125,11 @@ def check_app_lint_results(steps: list[dict]) -> None:
         if step.get("continue-on-error") is not True or step.get("if") != "${{ !cancelled() }}":
             fail("every App linter must run after earlier failures and preserve its outcome")
     aggregate = next((step for step in steps if step.get("id") == "app_lint_result"), None)
-    if not aggregate or aggregate.get("if") != "${{ !cancelled() }}" or aggregate.get("continue-on-error"):
+    if (
+        not aggregate
+        or aggregate.get("if") != "${{ !cancelled() }}"
+        or aggregate.get("continue-on-error")
+    ):
         fail("App lint results must be aggregated even after other quality failures")
     references = {f"${{{{ steps.{step['id']}.outcome }}}}": step for step in linters}
     if set(aggregate.get("env", {}).values()) != set(references):
@@ -134,7 +148,11 @@ def check_app_lint_results(steps: list[dict]) -> None:
             environment[key] = outcomes[app]
         result = subprocess.run(
             ["bash", "-euo", "pipefail", "-c", aggregate["run"]],
-            env=environment, capture_output=True, text=True, timeout=10, check=False,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
         )
         if (result.returncode == 0) != success:
             fail(f"App lint aggregation returned {result.returncode} for {outcomes}")
@@ -150,14 +168,23 @@ def check_required_job_outcomes(jobs: dict, prerequisites: set[str]) -> None:
     if gate.get("if") != "always()" or len(steps) != 1:
         fail("the required gate must always evaluate all prerequisite results")
     step = steps[0]
-    if step.get("if") or step.get("continue-on-error") or step.get("env") != {
-        "NEEDS_JSON": "${{ toJSON(needs) }}",
-        "EVENT_NAME": "${{ github.event_name }}",
-    }:
-        fail("the required gate must consume actual needs results without skipping or tolerating failure")
-    successful = {name: {"result": "success"} for name in prerequisites}
+    if (
+        step.get("if")
+        or step.get("continue-on-error")
+        or step.get("env")
+        != {
+            "NEEDS_JSON": "${{ toJSON(needs) }}",
+            "EVENT_NAME": "${{ github.event_name }}",
+        }
+    ):
+        fail(
+            "the required gate must consume actual needs results without skipping or tolerating failure"
+        )
+    successful: dict[str, dict[str, str | dict[str, str]]] = {
+        name: {"result": "success"} for name in prerequisites
+    }
     successful["init"]["outputs"] = {"changed": "true"}
-    pull_request_only = {"ac-evidence", "privacy-sweep", "backlog-freeze"}
+    pull_request_only = {"privacy-sweep", "backlog-freeze"}
     # Each case is (needs, event name, expected success).
     cases = [(successful, "pull_request", True), (successful, "push", True)]
 
@@ -172,7 +199,9 @@ def check_required_job_outcomes(jobs: dict, prerequisites: set[str]) -> None:
         for result in ("skipped", "failure", "cancelled"):
             for event in ("pull_request", "push"):
                 # Only the pull-request-only jobs may be skipped, and only off a pull request.
-                allowed = job in pull_request_only and result == "skipped" and event != "pull_request"
+                allowed = (
+                    job in pull_request_only and result == "skipped" and event != "pull_request"
+                )
                 cases.append((changed_case(job, result), event, allowed))
     for changed in ("", "unknown"):
         cases.append((changed_case("build-app", "success", changed), "push", False))
@@ -182,13 +211,20 @@ def check_required_job_outcomes(jobs: dict, prerequisites: set[str]) -> None:
         result = subprocess.run(
             ["bash", "-euo", "pipefail", "-c", step["run"]],
             env={**os.environ, "NEEDS_JSON": json.dumps(needs), "EVENT_NAME": event},
-            text=True, capture_output=True, timeout=10, check=False,
+            text=True,
+            capture_output=True,
+            timeout=10,
+            check=False,
         )
         if (result.returncode == 0) != success:
-            fail(f"required gate returned {result.returncode} for {event} {needs}: {result.stdout}{result.stderr}")
+            fail(
+                f"required gate returned {result.returncode} for {event} {needs}: {result.stdout}{result.stderr}"
+            )
     for job in sorted(pull_request_only):
         if jobs[job].get("if") != "github.event_name == 'pull_request'":
-            fail(f"{job} must run on pull requests only, because its reusable fails on any other event")
+            fail(
+                f"{job} must run on pull requests only, because its reusable fails on any other event"
+            )
         if "uses" in jobs[job] and not re.fullmatch(
             r"rknightion/\.github/\.github/workflows/[a-z-]+\.yml@[0-9a-f]{40}", jobs[job]["uses"]
         ):
@@ -203,7 +239,9 @@ def check_publication_concurrency(caller: dict) -> None:
         "queue": "${{ github.event_name == 'pull_request' && 'single' || 'max' }}",
     }
     if caller.get("concurrency") != expected:
-        fail("PRs must supersede their own checks; publications must share a non-cancelling max queue")
+        fail(
+            "PRs must supersede their own checks; publications must share a non-cancelling max queue"
+        )
     for path in sorted((ROOT / ".github/workflows").glob("*")):
         if path.suffix not in {".yml", ".yaml"}:
             continue
@@ -218,8 +256,13 @@ def check_publication_concurrency(caller: dict) -> None:
     security = yaml.safe_load((ROOT / ".github/workflows/security.yml").read_text())
     lint_job = security["jobs"]["actionlint"]
     steps = lint_job.get("steps", [])
-    guard_index = next((i for i, step in enumerate(steps) if step.get("run") == "just test-workflows </dev/null"), -1)
-    lint_index = next((i for i, step in enumerate(steps) if step.get("name") == "Run actionlint"), -1)
+    guard_index = next(
+        (i for i, step in enumerate(steps) if step.get("run") == "just test-workflows </dev/null"),
+        -1,
+    )
+    lint_index = next(
+        (i for i, step in enumerate(steps) if step.get("name") == "Run actionlint"), -1
+    )
     if lint_job.get("if") or lint_job.get("continue-on-error") or not 0 <= guard_index < lint_index:
         fail("the mandatory queue guard must precede the local actionlint compatibility exception")
     for index in (guard_index, lint_index):
@@ -227,24 +270,33 @@ def check_publication_concurrency(caller: dict) -> None:
             fail("queue validation and actionlint must not skip or tolerate failures")
     lint_script = steps[lint_index]["run"]
     exact_queue_exception = (
-        '''known_queue='^unexpected key "queue" for "concurrency" section\\. expected one of '\n'''
-        '''known_queue+='"cancel-in-progress", "group"$' '''.rstrip()
+        """known_queue='^unexpected key "queue" for "concurrency" section\\. expected one of '\n"""
+        """known_queue+='"cancel-in-progress", "group"$' """.rstrip()
     )
     if exact_queue_exception not in lint_script:
         fail("actionlint may exempt only its exact obsolete queue-key diagnostic")
-    if set(re.findall(r'-ignore\s+(\S+)', lint_script)) != {'"$known_runner"', '"$known_queue"'}:
+    if set(re.findall(r"-ignore\s+(\S+)", lint_script)) != {'"$known_runner"', '"$known_queue"'}:
         fail("actionlint must not ignore additional diagnostics")
 
 
 def check_queued_publication_selection(caller: dict) -> None:
     """Version pushes keep publishing work even when intervening pushes select nothing."""
-    repository_class = runpy.run_path(str(ROOT / "tests/app_version_changed_test.py"))["TemporaryRepository"]
+    repository_class = runpy.run_path(str(ROOT / "tests/app_version_changed_test.py"))[
+        "TemporaryRepository"
+    ]
     repository = repository_class()
     try:
-        repository.write("scripts/app_version_changed.py", (ROOT / "scripts/app_version_changed.py").read_text())
+        repository.write(
+            "scripts/app_version_changed.py", (ROOT / "scripts/app_version_changed.py").read_text()
+        )
+        for name in ("pyproject.toml", ".python-version", "uv.lock"):
+            repository.write(name, (ROOT / name).read_text())
+        repository.write(".gitignore", "/.venv/\n")
         repository.write("example/config.yaml", 'version: "1.0.0"\n')
         base = repository.commit("initial")
-        selector = next(step for step in caller["jobs"]["init"]["steps"] if step.get("id") == "filter")
+        selector = next(
+            step for step in caller["jobs"]["init"]["steps"] if step.get("id") == "filter"
+        )
         # A running version push, a queued tracker push, another queued version
         # push, and another tracker push. Default single-pending concurrency
         # would discard work; check_publication_concurrency forbids that policy.
@@ -260,19 +312,31 @@ def check_queued_publication_selection(caller: dict) -> None:
             output.write_text("")
             environment = {
                 **os.environ,
-                "APPS": "example", "CHANGED_FILES": name, "EVENT_NAME": "push",
-                "TRIGGER_REF": "refs/heads/main", "BASE_SHA": base, "HEAD_SHA": head,
-                "MONITORED_FILES": caller["env"]["MONITORED_FILES"], "GITHUB_OUTPUT": str(output),
+                "APPS": "example",
+                "CHANGED_FILES": name,
+                "EVENT_NAME": "push",
+                "TRIGGER_REF": "refs/heads/main",
+                "BASE_SHA": base,
+                "HEAD_SHA": head,
+                "MONITORED_FILES": caller["env"]["MONITORED_FILES"],
+                "GITHUB_OUTPUT": str(output),
             }
             result = subprocess.run(
                 ["bash", "-euo", "pipefail", "-c", selector["run"]],
-                env=environment, cwd=repository.path, text=True, capture_output=True, timeout=10, check=False,
+                env=environment,
+                cwd=repository.path,
+                text=True,
+                capture_output=True,
+                timeout=10,
+                check=False,
             )
             if result.returncode:
                 fail(f"queued App selection failed: {result.stderr}")
             values = dict(line.split("=", 1) for line in output.read_text().splitlines())
             if publish:
-                if values.get("changed") != "true" or json.loads(values.get("changed_apps", "[]")) != [{"app": "example", "publish": True}]:
+                if values.get("changed") != "true" or json.loads(
+                    values.get("changed_apps", "[]")
+                ) != [{"app": "example", "publish": True}]:
                     fail("a queued version-changing push lost its required image publication")
             elif values.get("changed") != "false":
                 fail("a following tracker push must not independently republish a stable version")
@@ -384,7 +448,10 @@ def main() -> None:
         if required not in release_workflow:
             fail(f"release workflow is missing required contract: {required}")
 
-    if "pull_request:" not in caller or "branches:" in caller.split("pull_request:", 1)[1].split("push:", 1)[0]:
+    if (
+        "pull_request:" not in caller
+        or "branches:" in caller.split("pull_request:", 1)[1].split("push:", 1)[0]
+    ):
         fail("stacked pull requests must run the builder regardless of base branch")
     for app_file in ("config.yaml", "Dockerfile", "rootfs", "apparmor.txt"):
         if app_file not in caller:
@@ -403,30 +470,19 @@ def main() -> None:
         return json.dumps(jobs[job_name], sort_keys=True)
 
     expected_recipes = {
-        "quality": (
-            "just fmt-check",
-            "just vet",
-            "just lint",
-            "just gen-check",
-            "just test-repo",
-        ),
+        "quality": ("just check",),
         "pdc-test": (
-            "just test-pdc",
             "just test-pdc-image",
             "just setup-apparmor-tests",
             "just test-pdc-apparmor",
         ),
         "alloy-generator-test": (
-            "just test-alloy",
             "just test-alloy-image",
             "just setup-apparmor-tests",
             "just test-alloy-apparmor",
         ),
         "alloy-init-test": ("just test-alloy-init",),
-        "synthetic-monitoring-test": (
-            "just test-sm",
-            "just test-sm-image",
-        ),
+        "synthetic-monitoring-test": ("just test-sm-image",),
     }
     for job_name, recipes in expected_recipes.items():
         lane = job_text(job_name)
@@ -450,38 +506,60 @@ def main() -> None:
             fail(f"{recipe} must be an unconditional, required runtime check")
 
     # Renovate owns the values; the contract owns pinning and consistency.
-    for action, key, lanes in (
-        ("extractions/setup-just", "just-version", test_lanes),
-        ("astral-sh/setup-uv", "version", {"quality", "pdc-test", "alloy-generator-test"}),
+    just_pins = set()
+    for lane in sorted(test_lanes):
+        step = pinned_action(jobs[lane]["steps"], "extractions/setup-just", lane)
+        just_pins.add((step["uses"], pinned_version(step, "just-version", lane)))
+    if len(just_pins) != 1:
+        fail("all lanes must use the same setup-just SHA and just-version")
+
+    quality = jobs["quality"]
+    if "if" in quality or quality.get("continue-on-error"):
+        fail("repository quality must be an unconditional, required job")
+    steps = quality["steps"]
+    setup_uv = pinned_action(steps, "rknightion/.github/.github/actions/setup-uv", "quality")
+    setup_index = steps.index(setup_uv)
+    for command in ("uv sync --locked </dev/null", "just check </dev/null"):
+        matches = [(i, step) for i, step in enumerate(steps) if step.get("run") == command]
+        if len(matches) != 1:
+            fail(f"quality must run {command} exactly once")
+        index, step = matches[0]
+        if index <= setup_index or "if" in step or step.get("continue-on-error"):
+            fail(f"quality must run {command} in order, without skipping or tolerating failure")
+        setup_index = index
+
+    for recipe, required in (
+        ("check", {"fmt-check", "lint", "typecheck", "vet", "gen-check", "test"}),
+        ("test", {"test-repo", "test-pdc", "test-alloy", "test-sm"}),
     ):
-        pins = set()
-        for lane in sorted(lanes):
-            step = pinned_action(jobs[lane]["steps"], action, lane)
-            pins.add((step["uses"], pinned_version(step, key, lane)))
-        if len(pins) != 1:
-            fail(f"all lanes must use the same {action} SHA and {key} version")
+        declaration = re.search(rf"^{recipe}: ([^\n]+)$", justfile, re.MULTILINE)
+        if declaration is None or not required.issubset(declaration.group(1).split()):
+            fail(f"just {recipe} must cover {', '.join(sorted(required))}")
 
     expected_justfile_commands = (
-        "uvx yamllint@{{ yamllint_version }} --strict .",
+        "uv run --locked ruff format --check .",
+        "uv run --locked ruff check .",
+        "uv run --locked ty check .",
+        "uv run --locked yamllint --strict .",
         "shellcheck -x --source-path=SCRIPTDIR",
         "bash tests/shared_validate_lib_test.sh",
         "(cd shared/reporter && go test ./...)",
-        "uv run --locked tests/app_metadata_contract_test.py",
-        "uv run --locked tests/app_contract_test.py",
-        "python3 tests/app_version_changed_test.py",
-        "python3 tests/renovate_config_contract_test.py",
-        "uv run --locked tests/repository_workflow_contract_test.py",
-        "uv run --locked tests/synthetic_monitoring_variants_test.py",
-        "python3 scripts/sync_shared_lib.py --check",
-        "python3 scripts/sync_synthetic_monitoring_variants.py --check",
-        "uv run --locked grafana_pdc/tests/config-schema.test.py",
-        "python3 grafana_pdc/tests/image-contract.test.py",
+        "uv run --locked python tests/app_metadata_contract_test.py",
+        "uv run --locked python tests/app_contract_test.py",
+        "uv run --locked python tests/app_version_changed_test.py",
+        "uv run --locked python tests/renovate_config_contract_test.py",
+        "uv run --locked python tests/repository_workflow_contract_test.py",
+        "uv run --locked python tests/synthetic_monitoring_variants_test.py",
+        "uv run --locked python scripts/sync_shared_lib.py --check",
+        "uv run --locked python scripts/sync_synthetic_monitoring_variants.py --check",
+        "uv run --locked python grafana_pdc/tests/config-schema.test.py",
+        "uv run --locked python grafana_pdc/tests/image-contract.test.py",
         "(cd grafana_pdc/ui && go test ./...)",
         "bash grafana_pdc/tests/service.test.sh",
         "just image grafana_pdc local/ha-grafana-pdc:smoke",
         "bash grafana_pdc/tests/image-smoke.test.sh local/ha-grafana-pdc:smoke",
-        "uv run --locked alloy/tests/config-schema.test.py",
-        "python3 alloy/tests/image-contract.test.py",
+        "uv run --locked python alloy/tests/config-schema.test.py",
+        "uv run --locked python alloy/tests/image-contract.test.py",
         "(cd alloy/ui && go test ./...)",
         "node alloy/tests/ui-static.test.mjs",
         "bash alloy/tests/generate-config.test.sh",
@@ -492,15 +570,19 @@ def main() -> None:
         "(cd synthetic_monitoring_shared/ui && go test ./...)",
         "just image grafana_sm local/ha-grafana-sm:smoke",
         "just image grafana_sm_browser local/ha-grafana-sm-browser:smoke",
-        "python3 tests/synthetic_monitoring_image_smoke_test.py local/ha-grafana-sm:smoke standard",
-        "python3 tests/synthetic_monitoring_image_smoke_test.py local/ha-grafana-sm-browser:smoke browser",
+        "uv run --locked python tests/synthetic_monitoring_image_smoke_test.py local/ha-grafana-sm:smoke standard",
+        "uv run --locked python tests/synthetic_monitoring_image_smoke_test.py local/ha-grafana-sm-browser:smoke browser",
     )
     for command in expected_justfile_commands:
         if command not in justfile:
             fail(f"justfile must run: {command}")
-    if not re.search(r'^yamllint_version := "[0-9]+\.[0-9]+\.[0-9]+"$', justfile, re.MULTILINE):
-        fail("the justfile must pin an explicit yamllint version")
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    dev_deps = project.get("dependency-groups", {}).get("dev", [])
+    for tool in ("yamllint", "ruff", "ty"):
+        if not any(re.fullmatch(rf"{tool}==[0-9]+\.[0-9]+\.[0-9]+", dep) for dep in dev_deps):
+            fail(f"pin {tool} to an exact version in the dev dependency group")
     check_python_invocation(justfile)
+    check_python_ci(jobs)
 
     # Every image build routes through the `image` recipe, which is the only
     # place the layer cache is configured. Both halves of it are load-bearing.
@@ -569,7 +651,9 @@ def main() -> None:
         '"$alloy_base"',
     ):
         if required not in justfile:
-            fail("Alloy initialization tests must derive the pinned HA base from the App Dockerfile")
+            fail(
+                "Alloy initialization tests must derive the pinned HA base from the App Dockerfile"
+            )
     complete_test_gate = {"init", *test_lanes}
     if set(jobs["build-app"].get("needs", [])) != complete_test_gate:
         fail("image builds must wait for all repository and App test lanes")
@@ -577,7 +661,7 @@ def main() -> None:
     if blanket_publish_guard in caller:
         fail("an ordinary main push must not overwrite an existing stable App version")
     for required in (
-        "python3 scripts/app_version_changed.py",
+        "uv run --locked python scripts/app_version_changed.py",
         "BASE_SHA: ${{ github.event.before }}",
         "HEAD_SHA: ${{ github.sha }}",
         "TRIGGER_REF: ${{ github.ref }}",
@@ -601,7 +685,7 @@ def main() -> None:
     for workflow_text, label in ((caller, "builder"), (release_workflow, "release")):
         if "RELEASE_PLEASE_TOKEN" in workflow_text:
             fail(f"{label} workflow must mint a broker token, not read RELEASE_PLEASE_TOKEN")
-    if 'EVENT_NAME: ${{ github.event_name }}' not in caller:
+    if "EVENT_NAME: ${{ github.event_name }}" not in caller:
         fail("changed-App selection must receive the triggering event name")
     if '"$EVENT_NAME" == "workflow_dispatch"' not in caller:
         fail("manual workflow runs must build every App")
@@ -614,10 +698,32 @@ def main() -> None:
     for direct_trigger in ("\n  push:", "\n  pull_request:"):
         if direct_trigger in security_triggers:
             fail("security checks must run once through the required Build Apps gate")
-    aggregate_gate = {"init", *test_lanes, "build-app", "security", "ac-evidence", "privacy-sweep", "backlog-freeze"}
+    aggregate_gate = {
+        "init",
+        *test_lanes,
+        "build-app",
+        "security",
+        "privacy-sweep",
+        "backlog-freeze",
+    }
     if set(jobs["ci-success"].get("needs", [])) != aggregate_gate:
         fail("ci-success must aggregate every build, security, and test result")
     check_required_job_outcomes(jobs, aggregate_gate)
+    # The acceptance-evidence check reads the pull request body, so it lives in its own workflow:
+    # a body edit re-runs only that workflow, never the builds. Its gate is pr-metadata-success.
+    if "edited" in caller_config[True]["pull_request"].get("types", []):
+        fail("builder must not run on pull request body edits")
+    metadata = yaml.safe_load((ROOT / ".github/workflows/pr-metadata.yml").read_text())
+    if "edited" not in metadata[True]["pull_request"].get("types", []):
+        fail("the PR metadata workflow must re-run the evidence check when the body changes")
+    evidence = metadata["jobs"].get("ac-evidence") or {}
+    if not re.fullmatch(
+        r"rknightion/\.github/\.github/workflows/ac-evidence\.yml@[0-9a-f]{40}",
+        evidence.get("uses", ""),
+    ):
+        fail("ac-evidence must call the acceptance-evidence reusable by full commit SHA")
+    if metadata["jobs"].get("pr-metadata-success", {}).get("needs") != ["ac-evidence"]:
+        fail("pr-metadata-success must gate on the acceptance-evidence check")
     if jobs["release"].get("needs") != ["ci-success"]:
         fail("release automation must wait for the complete required gate")
     release_condition = jobs["release"].get("if", "")

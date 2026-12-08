@@ -1,6 +1,6 @@
 ---
 name: repo-conventions
-description: This repository's rules for the general skills vended beside it (write-tests, audit-tests, refactor-clean, write-docs, audit-performance, audit-decisions, find-state-machines). Read it whenever you use one of those skills, and before proving a check red, renaming anything users depend on, writing docs, or recording a decision or performance report. Where it and another skill differ, this skill wins.
+description: This repository's rules for the general skills vended beside it (write-tests, audit-tests, refactor-change, write-docs, audit-performance, audit-decisions, find-state-machines). Read it whenever you use one of those skills, and before proving a check red, renaming anything users depend on, writing docs, or recording a decision or performance report. Where it and another skill differ, this skill wins.
 license: MIT
 ---
 
@@ -12,7 +12,7 @@ Changes from the source: none.
 
 The general skills next to this one come from upstream unchanged. They were written for other
 projects, so some advice does not fit here: these projects are released, have users, run on
-`just`, and land through pull requests with an acceptance evidence table. This skill holds the
+`just`, and land through pull requests that carry an evidence line. This skill holds the
 differences. Rules in the repository's `AGENTS.md` still come first.
 
 ## write-tests
@@ -28,8 +28,8 @@ differences. Rules in the repository's `AGENTS.md` still come first.
   never the only proof of the behaviour.
 - `just test` runs the suite and `just check` is the full gate. Run `just check` once on the final
   tree.
-- Record each proof that closes an acceptance criterion as a row of the pull request's acceptance
-  evidence table, with the test path in backticks (format in `commit-and-pr`).
+- Record the proof that closes an issue in the pull request's `Evidence:` line: the command and
+  its result (format in `commit-and-pr`).
 
 ### Red-first restore
 
@@ -52,7 +52,7 @@ Never use `git stash` (every worktree of the clone shares it) or `git checkout <
 Contributors propose a test removal in the pull request with the reasoning; a maintainer decides.
 Never weaken, skip or delete a test to get a pass.
 
-## refactor-clean
+## refactor-change
 
 - Published names are contracts with users nobody can list: package APIs, CLI flags, config keys,
   environment variables, Home Assistant entity and unique ids, metric and label names, chart values.

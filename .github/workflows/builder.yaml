@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, edited, reopened, synchronize, ready_for_review]
+    types: [opened, reopened, synchronize]
   workflow_dispatch:
 
 permissions: {}
@@ -44,23 +44,31 @@ jobs:
           python-version: "3.15"
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: '0.13.9'
+        uses: rknightion/.github/.github/actions/setup-uv@f103ce475506e7b7d9e1be3666fe09477bf5e381 # v1.45.2
 
-      # -x follows the `# shellcheck source=` directives into the shared
-      # validator library, and --source-path=SCRIPTDIR is what makes them
-      # resolve: without it those paths are read relative to the working
-      # directory rather than the sourcing script, every one misses, and
-      # SC1091 fails the step at info level.
-      - name: Lint repository
-        run: just lint </dev/null
+      - name: Sync locked Python tools
+        run: uv sync --locked </dev/null
+
+      - name: Set up Go for source checks
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: shared/reporter/go.mod
+          cache: true
+          cache-dependency-path: |
+            alloy/ui/go.mod
+            grafana_pdc/ui/go.mod
+            shared/reporter/go.mod
+            synthetic_monitoring_shared/launcher/go.mod
+            synthetic_monitoring_shared/ui/go.mod
+
+      - name: Run the toolchain gate
+        run: just check </dev/null
 
       - name: Lint Alloy App metadata
         id: lint_alloy
         if: ${{ !cancelled() }}
         continue-on-error: true
-        uses: frenck/action-addon-linter@d51677290aef26cdfc835271dd3c7343ce502809 # v2.21.2
+        uses: frenck/action-addon-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
         with:
           path: "./alloy"
 
@@ -68,7 +76,7 @@ jobs:
         id: lint_pdc
         if: ${{ !cancelled() }}
         continue-on-error: true
-        uses: frenck/action-addon-linter@d51677290aef26cdfc835271dd3c7343ce502809 # v2.21.2
+        uses: frenck/action-addon-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
         with:
           path: "./grafana_pdc"
 
@@ -76,7 +84,7 @@ jobs:
         id: lint_sm
         if: ${{ !cancelled() }}
         continue-on-error: true
-        uses: frenck/action-addon-linter@d51677290aef26cdfc835271dd3c7343ce502809 # v2.21.2
+        uses: frenck/action-addon-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
         with:
           path: "./grafana_sm"
 
@@ -84,28 +92,9 @@ jobs:
         id: lint_sm_browser
         if: ${{ !cancelled() }}
         continue-on-error: true
-        uses: frenck/action-addon-linter@d51677290aef26cdfc835271dd3c7343ce502809 # v2.21.2
+        uses: frenck/action-addon-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
         with:
           path: "./grafana_sm_browser"
-
-      - name: Check generated copies
-        run: just gen-check </dev/null
-
-      - name: Set up Go for the shared MQTT reporter
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: shared/reporter/go.mod
-          cache: true
-          cache-dependency-path: shared/reporter/go.mod
-
-      - name: Check formatting
-        run: just fmt-check </dev/null
-
-      - name: Vet Go source modules
-        run: just vet </dev/null
-
-      - name: Run repository tests
-        run: just test-repo </dev/null
 
       # continue-on-error above lets every App report diagnostics; use outcome
       # here because conclusion is rewritten to success for a tolerated failure.
@@ -147,31 +136,18 @@ jobs:
         with:
           just-version: '1.59.0'
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.15"
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: '0.13.9'
-
-      - name: Set up Go for the PDC status page
+      - name: Set up Go for the PDC AppArmor fixture
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: grafana_pdc/ui/go.mod
           cache: true
           cache-dependency-path: grafana_pdc/ui/go.mod
 
-      - name: Run PDC toolchain tests
-        run: just test-pdc </dev/null
-
       # Same pair as the other cached lanes. PDC was left uncached while it was
       # off the critical path; it is now joint-slowest, so the uncached image
       # build in the step below is worth removing.
       - name: Expose the Actions cache service to BuildKit
-        uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
 
       - name: Set up a cache-capable Docker builder
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -186,7 +162,7 @@ jobs:
         run: just test-pdc-apparmor </dev/null
 
   alloy-generator-test:
-    name: Alloy schema and generator tests
+    name: Alloy image and confinement tests
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -202,26 +178,6 @@ jobs:
         with:
           just-version: '1.59.0'
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.15"
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: '0.13.9'
-
-      - name: Set up Go for the ingress UI
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: alloy/ui/go.mod
-          cache: true
-          cache-dependency-path: alloy/ui/go.mod
-
-      - name: Run Alloy toolchain tests
-        run: just test-alloy </dev/null
-
       # BuildKit's `type=gha` cache backend authenticates to the v2 Actions
       # cache service with ACTIONS_RESULTS_URL and ACTIONS_RUNTIME_TOKEN. GitHub
       # injects both into `uses:` steps and into neither `run:` steps nor the job
@@ -230,7 +186,7 @@ jobs:
       # before the build step: it publishes the variables through GITHUB_ENV,
       # which only later steps read.
       - name: Expose the Actions cache service to BuildKit
-        uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
 
       # The default `docker` driver does not support every cache export backend,
       # so the lane provisions its own docker-container builder rather than
@@ -286,24 +242,15 @@ jobs:
         with:
           just-version: '1.59.0'
 
-      - name: Set up Go for the shared launcher and status page
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: synthetic_monitoring_shared/launcher/go.mod
-          cache: true
-          cache-dependency-path: |
-            synthetic_monitoring_shared/launcher/go.mod
-            synthetic_monitoring_shared/ui/go.mod
-
-      - name: Test the shared launcher and status page
-        run: just test-sm </dev/null
+      - name: Set up uv
+        uses: rknightion/.github/.github/actions/setup-uv@f103ce475506e7b7d9e1be3666fe09477bf5e381 # v1.45.2
 
       # Same pair as the Alloy lane, and needed for the same reason: the two
       # Actions cache variables reach `uses:` steps only, and the default docker
       # driver cannot export every cache backend. This lane builds two images, so
       # it is the larger of the two cache wins.
       - name: Expose the Actions cache service to BuildKit
-        uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
 
       - name: Set up a cache-capable Docker builder
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -354,6 +301,9 @@ jobs:
         id: apps
         uses: home-assistant/actions/helpers/find-addons@86d4564712fa02543c808e3a693dd04f9d3f8361 # commit: 86d4564712fa02543c808e3a693dd04f9d3f8361
 
+      - name: Set up uv
+        uses: rknightion/.github/.github/actions/setup-uv@f103ce475506e7b7d9e1be3666fe09477bf5e381 # v1.45.2
+
       - name: Select changed Apps
         id: filter
         shell: bash
@@ -390,7 +340,7 @@ jobs:
             for app in "${changed_apps[@]}"; do
               publish=false
               if [[ "$EVENT_NAME" == "push" && "$TRIGGER_REF" == "refs/heads/main" ]]; then
-                publish=$(python3 scripts/app_version_changed.py "$BASE_SHA" "$HEAD_SHA" "$app")
+                publish=$(uv run --locked python scripts/app_version_changed.py "$BASE_SHA" "$HEAD_SHA" "$app")
               fi
               app_matrix+=("$(jq -nc \
                 --arg app "$app" \
@@ -431,19 +381,11 @@ jobs:
     uses: ./.github/workflows/security.yml
 
   # Pull-request-only callers: the reusables fail on any other event.
-  ac-evidence:
-    if: github.event_name == 'pull_request'
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
-    uses: rknightion/.github/.github/workflows/ac-evidence.yml@84486af028f18f4a2d93ee5c4eb954fdd541d800 # v1.31.10
-
   privacy-sweep:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@84486af028f18f4a2d93ee5c4eb954fdd541d800 # v1.31.10
+    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@f103ce475506e7b7d9e1be3666fe09477bf5e381 # v1.45.2
 
   # The Backlog.md board is retired: issues are the queue. A pull request may delete files under
   # backlog/ (or backlog.config.yml) or move them out, never add or change one. Reads the file list
@@ -497,7 +439,6 @@ jobs:
       - synthetic-monitoring-test
       - build-app
       - security
-      - ac-evidence
       - privacy-sweep
       - backlog-freeze
     if: always()
@@ -516,7 +457,7 @@ jobs:
                 .value.result == "success" or
                 (.value.result == "skipped" and
                  $jobs.init.result == "success" and $jobs.init.outputs.changed == "false")
-              elif (.key | IN("ac-evidence", "privacy-sweep", "backlog-freeze")) then
+              elif (.key | IN("privacy-sweep", "backlog-freeze")) then
                 .value.result == "success" or
                 ($event != "pull_request" and .value.result == "skipped")
               else .value.result == "success" end
