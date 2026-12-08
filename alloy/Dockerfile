@@ -1,12 +1,12 @@
 ARG BUILD_FROM=ghcr.io/home-assistant/base-debian:bookworm@sha256:50b61b60c3b2bb5ac553ec531e7bc0414b5cfd68938cb24bf9b1d0eb9b83efbb
 
-FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS ui-builder
+FROM golang:1.27.5-bookworm@sha256:e79d6c72d735d8597242a0b0d86b0dae30c83688517e4693316de69fef7b8e00 AS ui-builder
 
 WORKDIR /src
 COPY ui/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/alloy-ui .
 
-FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS reporter-builder
+FROM golang:1.27.5-bookworm@sha256:e79d6c72d735d8597242a0b0d86b0dae30c83688517e4693316de69fef7b8e00 AS reporter-builder
 
 WORKDIR /src
 COPY reporter/ ./
