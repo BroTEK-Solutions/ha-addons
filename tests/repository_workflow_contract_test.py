@@ -404,6 +404,17 @@ def main() -> None:
         fail("per-App Git tags must retain the conventional v prefix")
     if release_config.get("separate-pull-requests") is not False:
         fail("the independent App releases must share one release PR")
+    # Hardware Sensor Drivers alone gets its own release PR, so a kernel-refresh
+    # release can merge itself without waiting behind the other Apps.
+    separate = {
+        app
+        for app, package in release_config.get("packages", {}).items()
+        if package.get("separate-pull-requests") is True
+    }
+    if separate != {"hwmon_drivers"}:
+        fail("only hwmon_drivers may have its own release PR")
+    if "release-please--branches--main--components--hwmon-drivers" not in release_workflow:
+        fail("the release workflow must auto-merge kernel-refresh-only hwmon_drivers releases")
     if release_config.get("group-pull-request-title-pattern") not in (
         None,
         "chore: release ${branch}",

@@ -47,3 +47,45 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
           target-branch: main
+
+      # Hardware Sensor Drivers has its own release PR (separate-pull-requests in
+      # release-please-config.json). When the only file under hwmon_drivers/
+      # changed since its last release is kernels.json, and every changelog
+      # entry is the scheduled kernel refresh (hwmon-kernels.yaml), it merges
+      # itself once its required checks pass, so a new Home Assistant OS release
+      # reaches users without waiting for a maintainer. The file check matters:
+      # chore, ci and build commits are released without a changelog line.
+      # Anything else turns auto-merge off and waits for review.
+      - name: Auto-merge a kernel-refresh-only Hardware Sensor Drivers release
+        env:
+          GH_TOKEN: ${{ steps.bao.outputs.token }}
+          BRANCH: release-please--branches--main--components--hwmon-drivers
+          REFRESH_ENTRY: '^\*\*hwmon_drivers:\*\* build for the Home Assistant OS releases now published \('
+          RELEASE_FILES: .release-please-manifest.json hwmon_drivers/CHANGELOG.md hwmon_drivers/config.yaml
+        run: |
+          pr_json="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number,headRefOid --jq '.[0] // empty')"
+          if [[ -z "$pr_json" ]]; then
+            echo "No open Hardware Sensor Drivers release PR."
+            exit 0
+          fi
+          pr="$(jq -r .number <<<"$pr_json")"
+          head="$(jq -r .headRefOid <<<"$pr_json")"
+          wait_for_review() {
+            echo "Release PR #$pr: $1. It waits for a maintainer."
+            gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --disable-auto ||
+              echo "::warning::could not turn off auto-merge for release PR #$pr (it may not have been on)"
+            exit 0
+          }
+          files="$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json files --jq '[.files[].path] | sort | join(" ")')"
+          [[ "$files" == "$RELEASE_FILES" ]] || wait_for_review "it touches $files"
+          released="$(gh api "repos/$GITHUB_REPOSITORY/contents/.release-please-manifest.json?ref=$GITHUB_SHA" --jq .content | base64 -d | jq -r .hwmon_drivers)" ||
+            wait_for_review "could not read the released version"
+          changed="$(gh api "repos/$GITHUB_REPOSITORY/compare/hwmon-drivers-v$released...$GITHUB_SHA" --jq '[.files[].filename | select(startswith("hwmon_drivers/"))] | unique | join(" ")')" ||
+            wait_for_review "could not compare against hwmon-drivers-v$released"
+          [[ "$changed" == "hwmon_drivers/kernels.json" ]] || wait_for_review "hwmon_drivers/ changed since v$released: $changed"
+          entries="$(gh pr diff "$pr" --repo "$GITHUB_REPOSITORY" | sed -n 's/^+\* //p')"
+          others="$(grep -v -E -- "$REFRESH_ENTRY" <<<"$entries" || true)"
+          [[ -n "$entries" && -z "$others" ]] || wait_for_review "its changelog has other entries: ${others:-none}"
+          echo "Release PR #$pr holds only kernel refreshes: turning on auto-merge."
+          gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$head" ||
+            echo "::warning::could not turn on auto-merge for release PR #$pr"
