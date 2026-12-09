@@ -47,3 +47,37 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
           target-branch: main
+
+      # Hardware Sensor Drivers has its own release PR (separate-pull-requests in
+      # release-please-config.json). When everything that PR would release is
+      # the scheduled kernel refresh (hwmon-kernels.yaml), it merges itself once
+      # its required checks pass, so a new Home Assistant OS release reaches
+      # users without waiting for a maintainer. Any other change waits for review.
+      - name: Auto-merge a kernel-refresh-only Hardware Sensor Drivers release
+        env:
+          GH_TOKEN: ${{ steps.bao.outputs.token }}
+          BRANCH: release-please--branches--main--components--hwmon-drivers
+          REFRESH_SUBJECT: build for the Home Assistant OS releases now published
+          RELEASE_FILES: .release-please-manifest.json hwmon_drivers/CHANGELOG.md hwmon_drivers/config.yaml
+        run: |
+          pr_json="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number,headRefOid --jq '.[0] // empty')"
+          if [[ -z "$pr_json" ]]; then
+            echo "No open Hardware Sensor Drivers release PR."
+            exit 0
+          fi
+          pr="$(jq -r .number <<<"$pr_json")"
+          head="$(jq -r .headRefOid <<<"$pr_json")"
+          files="$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json files --jq '[.files[].path] | sort | join(" ")')"
+          if [[ "$files" != "$RELEASE_FILES" ]]; then
+            echo "Release PR #$pr touches $files: it waits for a maintainer."
+            exit 0
+          fi
+          entries="$(gh pr diff "$pr" --repo "$GITHUB_REPOSITORY" | sed -n 's/^+\* //p')"
+          others="$(grep -v -F -- "$REFRESH_SUBJECT" <<<"$entries" || true)"
+          if [[ -z "$entries" || -n "$others" ]]; then
+            echo "Release PR #$pr includes changes other than kernel refreshes: it waits for a maintainer."
+            printf '%s\n' "$others"
+            exit 0
+          fi
+          echo "Release PR #$pr holds only kernel refreshes: turning on auto-merge."
+          gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$head"

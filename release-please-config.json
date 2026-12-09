@@ -71,7 +71,8 @@
           "path": "config.yaml",
           "jsonpath": "$.version"
         }
-      ]
+      ],
+      "separate-pull-requests": true
     }
   }
 }
