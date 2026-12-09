@@ -29,8 +29,9 @@ A kernel module only works with the kernel it was built for. Each release of thi
 the Home Assistant OS releases in [kernels.json](kernels.json), for the `generic-x86-64` (bare
 metal) and `ova` (virtual machine) boards: the stable, beta and development releases published
 at the time, every release of the current and previous major version, and the last release of
-the major before that. A scheduled job checks for new Home Assistant OS releases every day, so a
-new one is normally supported within a day or two of its publication.
+the major before that. A scheduled job checks for new Home Assistant OS releases every 4 hours
+and merges the updated list once it builds, so a new release, beta or release candidate is
+normally supported in the next App release.
 
 The image build downloads each listed Home Assistant OS update bundle and checks its pinned
 checksum, then reads the kernel configuration embedded in that kernel. It rebuilds the kernel
