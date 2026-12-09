@@ -148,19 +148,21 @@ def haos_ref(version: str, built: datetime.datetime) -> str:
 
 
 def releases() -> list[str]:
-    """The stable releases to support, newest first, whatever the board."""
-    tags: list[tuple[int, int]] = []
-    page = 1
-    while True:
-        batch = json.loads(fetch(f"{GITHUB_API}/releases?per_page=100&page={page}"))
-        for release in batch:
-            match = RELEASE_VERSION.match(release["tag_name"])
-            if match and not release["draft"] and not release["prerelease"]:
-                tags.append((int(match.group(1)), int(match.group(2))))
-        if len(batch) < 100:
-            break
-        page += 1
-    tags.sort(reverse=True)
+    """The stable releases to support, newest first, whatever the board.
+
+    Read from the tags, not the releases API: a page of releases carries every
+    release note and runs to megabytes. A release is tagged X.Y (candidates are
+    X.Y.rcN), and a tag with no bundle for a board is skipped later.
+    """
+    refs = json.loads(fetch(f"{GITHUB_API}/git/matching-refs/tags/"))
+    tags = sorted(
+        (
+            (int(match.group(1)), int(match.group(2)))
+            for ref in refs
+            if (match := RELEASE_VERSION.match(ref["ref"].removeprefix("refs/tags/")))
+        ),
+        reverse=True,
+    )
     newest = tags[0][0]
     keep = [tag for tag in tags if tag[0] > newest - ALL_RELEASE_MAJORS]
     older = [tag for tag in tags if tag[0] == newest - ALL_RELEASE_MAJORS]
