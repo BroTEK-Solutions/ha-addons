@@ -1,7 +1,13 @@
 """Refresh hwmon_drivers/kernels.json from Home Assistant's published versions.
 
-For each board the App supports, this reads the stable, beta and dev versions
-Home Assistant publishes, and pins for each distinct version: the RAUC bundle's
+For each board the App supports, this pins the stable, beta and dev versions
+Home Assistant publishes, every release of the stable major and the major
+before it, and the last release of the major before that. Home Assistant's
+opt-in analytics (December 2026) put those three majors at about 95% of x86-64
+and OVA installs; most of the rest run something older still. A release with no
+bundle for a board (18.5 was Raspberry Pi only) is skipped for that board.
+
+For each distinct version it pins: the RAUC bundle's
 sha256, the kernel version inside it, the kernel.org source tarball's sha256
 and the operating-system commit whose kernel patches built it. The image build
 then rebuilds exactly those kernels, checking the bundle and kernel source
@@ -9,9 +15,12 @@ against their sha256 and fetching the patches by commit, so a release states
 which kernels it supports.
 
 A release resolves to the commit its tag names. A dev build has no tag, so it
-resolves to the newest successful dev build run on its date. That is right
-for the one daily build the dev channel publishes; a day with two successful
-runs could pick the wrong one, which would show only as different patches.
+resolves to the one successful dev build run that was running when its kernel
+was built: the kernel's build timestamp (`uname -v`) must fall inside exactly
+one run, or the refresh stops rather than guess.
+
+`--check` makes no changes and fails when the stable release of any board is
+not pinned, which is what users lose their sensors to first.
 
 Downloads each bundle it has not pinned before (about 250 MB). Set GH_TOKEN to
 avoid GitHub's anonymous API rate limit when a dev build has to be resolved.
@@ -29,6 +38,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -41,6 +51,10 @@ BUNDLE_URL = "https://os-artifacts.home-assistant.io/{version}/haos_{board}-{ver
 KERNEL_SUMS = "https://cdn.kernel.org/pub/linux/kernel/v{major}.x/sha256sums.asc"
 GITHUB_API = "https://api.github.com/repos/home-assistant/operating-system"
 DEV_VERSION = re.compile(r"^\d+\.\d+\.dev(\d{8})$")
+RELEASE_VERSION = re.compile(r"^(\d+)\.(\d+)$")
+# Every release of this many majors, counting the stable one, then the last
+# release of one more.
+ALL_RELEASE_MAJORS = 2
 
 
 def fetch(url: str) -> bytes:
@@ -50,6 +64,20 @@ def fetch(url: str) -> bytes:
         request.add_header("Authorization", f"Bearer {token}")
     with urllib.request.urlopen(request, timeout=600) as response:
         return response.read()
+
+
+def published(url: str) -> bool:
+    """Whether a URL answers a HEAD request, following redirects."""
+    request = urllib.request.Request(
+        url, method="HEAD", headers={"User-Agent": "ha-addons-hwmon-refresh"}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60):
+            return True
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return False
+        raise
 
 
 def download(url: str, destination: Path) -> str:
@@ -62,8 +90,8 @@ def download(url: str, destination: Path) -> str:
     return digest.hexdigest()
 
 
-def kernel_version(bundle: Path, scratch: Path) -> str:
-    """The kernel version string from the bzImage setup header in the bundle."""
+def kernel_identity(bundle: Path, scratch: Path) -> tuple[str, datetime.datetime]:
+    """The kernel version and build time from the bzImage setup header in the bundle."""
     for name, source in (("b", bundle), ("k", scratch / "b" / "kernel.img")):
         subprocess.run(
             ["unsquashfs", "-q", "-n", "-f", "-d", str(scratch / name), str(source)],
@@ -74,10 +102,13 @@ def kernel_version(bundle: Path, scratch: Path) -> str:
     # boot protocol: kernel_version at 0x20e is an offset from 0x200.
     (pointer,) = struct.unpack_from("<H", image, 0x20E)
     text = image[pointer + 0x200 :].split(b"\0", 1)[0].decode()
-    match = re.match(r"(\d+\.\d+\.\d+)-haos", text)
+    match = re.match(
+        r"(\d+\.\d+\.\d+)-haos .*\) #\S+ .* (\w{3} \w{3} +\d+ [\d:]{8} UTC \d{4})$", text
+    )
     if not match:
         raise SystemExit(f"unrecognised kernel version string {text!r}")
-    return match.group(1)
+    built = datetime.datetime.strptime(match.group(2), "%a %b %d %H:%M:%S UTC %Y")
+    return match.group(1), built.replace(tzinfo=datetime.UTC)
 
 
 def kernel_sha256(version: str) -> str:
@@ -89,21 +120,51 @@ def kernel_sha256(version: str) -> str:
     raise SystemExit(f"kernel.org lists no sha256 for linux-{version}.tar.xz")
 
 
-def haos_ref(version: str) -> str:
-    """The commit a release tag names, or the newest successful dev run that day."""
-    dev = DEV_VERSION.match(version)
-    if not dev:
+def haos_ref(version: str, built: datetime.datetime) -> str:
+    """The commit a release tag names, or the dev build run that built this kernel."""
+    if not DEV_VERSION.match(version):
         return json.loads(fetch(f"{GITHUB_API}/commits/{version}"))["sha"]
-    day = datetime.datetime.strptime(dev.group(1), "%Y%m%d").date()
+    # A run starts before the kernel it builds and finishes after it.
+    since = (built - datetime.timedelta(days=1)).date().isoformat()
     runs = json.loads(
         fetch(
             f"{GITHUB_API}/actions/workflows/build.yaml/runs"
-            f"?branch=dev&status=success&created={day.isoformat()}&per_page=20"
+            f"?branch=dev&status=success&created={since}..{built.date().isoformat()}&per_page=100"
         )
     )["workflow_runs"]
-    if not runs:
-        raise SystemExit(f"no successful dev build found for {version}")
-    return max(runs, key=lambda run: run["created_at"])["head_sha"]
+
+    def moment(stamp: str) -> datetime.datetime:
+        return datetime.datetime.fromisoformat(stamp)
+
+    matches = [
+        run for run in runs if moment(run["created_at"]) <= built <= moment(run["updated_at"])
+    ]
+    if len(matches) != 1:
+        raise SystemExit(
+            f"{version}: {len(matches)} successful dev build runs were running when its kernel"
+            f" was built ({built.isoformat()}); expected exactly one"
+        )
+    return matches[0]["head_sha"]
+
+
+def releases() -> list[str]:
+    """The stable releases to support, newest first, whatever the board."""
+    tags: list[tuple[int, int]] = []
+    page = 1
+    while True:
+        batch = json.loads(fetch(f"{GITHUB_API}/releases?per_page=100&page={page}"))
+        for release in batch:
+            match = RELEASE_VERSION.match(release["tag_name"])
+            if match and not release["draft"] and not release["prerelease"]:
+                tags.append((int(match.group(1)), int(match.group(2))))
+        if len(batch) < 100:
+            break
+        page += 1
+    tags.sort(reverse=True)
+    newest = tags[0][0]
+    keep = [tag for tag in tags if tag[0] > newest - ALL_RELEASE_MAJORS]
+    older = [tag for tag in tags if tag[0] == newest - ALL_RELEASE_MAJORS]
+    return [f"{major}.{minor}" for major, minor in keep + older[:1]]
 
 
 def main() -> None:
@@ -113,26 +174,42 @@ def main() -> None:
 
     current = json.loads(KERNELS.read_text()) if KERNELS.exists() else []
     pinned = {(entry["board"], entry["version"]): entry for entry in current}
+    channels = {
+        channel: json.loads(fetch(VERSION_URL.format(channel=channel))).get("hassos", {})
+        for channel in CHANNELS
+    }
+    if args.check:
+        stale = [
+            f"{board} {channels['stable'][board]}"
+            for board in BOARDS
+            if (board, channels["stable"].get(board)) not in pinned
+        ]
+        if stale:
+            raise SystemExit(
+                f"kernels.json lacks stable {', '.join(stale)}: run just hwmon-kernels"
+            )
+        return
+    supported = releases()
     wanted: list[dict] = []
     for board in BOARDS:
-        versions = []
-        for channel in CHANNELS:
-            published = json.loads(fetch(VERSION_URL.format(channel=channel)))
-            version = published.get("hassos", {}).get(board)
-            if version and version not in versions:
-                versions.append(version)
-        for version in versions:
+        versions = [
+            channels[channel][board] for channel in CHANNELS if channels[channel].get(board)
+        ]
+        versions += supported
+        for version in dict.fromkeys(versions):
             if (board, version) in pinned:
                 wanted.append(pinned[(board, version)])
                 continue
-            if args.check:
-                raise SystemExit(f"kernels.json lacks {board} {version}: run just hwmon-kernels")
+            url = BUNDLE_URL.format(board=board, version=version)
+            if not published(url):
+                print(f"skipping {board} {version}: no bundle", file=sys.stderr)
+                continue
             with tempfile.TemporaryDirectory() as directory:
                 scratch = Path(directory)
                 bundle = scratch / "bundle.raucb"
                 print(f"downloading {board} {version}", file=sys.stderr)
-                bundle_sha = download(BUNDLE_URL.format(board=board, version=version), bundle)
-                kernel = kernel_version(bundle, scratch)
+                bundle_sha = download(url, bundle)
+                kernel, built = kernel_identity(bundle, scratch)
             wanted.append(
                 {
                     "board": board,
@@ -140,13 +217,9 @@ def main() -> None:
                     "bundle_sha256": bundle_sha,
                     "kernel": kernel,
                     "kernel_sha256": kernel_sha256(kernel),
-                    "haos_ref": haos_ref(version),
+                    "haos_ref": haos_ref(version, built),
                 }
             )
-    if args.check:
-        if wanted != current:
-            raise SystemExit("kernels.json lists versions Home Assistant no longer publishes")
-        return
     KERNELS.write_text(json.dumps(wanted, indent=2) + "\n")
     print(f"kernels.json: {len(wanted)} entries", file=sys.stderr)
 

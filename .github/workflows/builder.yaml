@@ -303,6 +303,14 @@ jobs:
       - name: Set up a cache-capable Docker builder
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      - name: Set up uv
+        uses: rknightion/.github/.github/actions/setup-uv@811bf676f938740426a100c26e336238387dfb0d # v1.47.0
+
+      # A release built without the current stable kernel loads nothing for
+      # most users, so a stale list fails here; the scheduled refresh fixes it.
+      - name: Check kernels.json covers the stable release
+        run: just hwmon-kernels-check </dev/null
+
       - name: Build and smoke-test the complete image
         run: just test-hwmon-image </dev/null
 

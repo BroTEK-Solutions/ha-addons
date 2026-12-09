@@ -290,6 +290,12 @@ test-hwmon-apparmor:
 hwmon-kernels:
     uv run --locked python scripts/refresh_hwmon_kernels.py
 
+# Fail when kernels.json lacks the stable Home Assistant OS release of a supported board.
+[group('check')]
+[no-exit-message]
+hwmon-kernels-check:
+    uv run --locked python scripts/refresh_hwmon_kernels.py --check
+
 # Run the toolchain-only pre-commit gate.
 [group('check')]
 check: fmt-check lint typecheck vet gen-check test
