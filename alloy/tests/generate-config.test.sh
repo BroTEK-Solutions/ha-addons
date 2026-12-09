@@ -165,6 +165,12 @@ check_contains "$OUT" 'target_label = "instance"'
 check_contains "$OUT" 'replacement  = "hass-test"'
 check_contains "$OUT" 'prometheus.scrape "host"'
 check_contains "$OUT" 'targets         = discovery.relabel.host.output'
+# The unix exporter's targets already carry job="integrations/unix", and a scrape's
+# job_name only applies when a target has no job label, so the job must be set by
+# relabelling the targets or the Linux node dashboards never match the host.
+HOST_RELABEL="$(block "$OUT" 'discovery.relabel "host" {')"
+check_contains "$HOST_RELABEL" 'target_label = "job"'
+check_contains "$HOST_RELABEL" 'replacement  = "integrations/node_exporter"'
 check_contains "$OUT" 'scrape_interval = "30s"'
 check_contains "$OUT" 'prometheus.remote_write "metrics"'
 check_contains "$OUT" 'url = "http://prom:9090/api/v1/write"'
