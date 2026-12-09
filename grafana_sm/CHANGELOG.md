@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.3.1](https://github.com/BroTEK-Solutions/ha-addons/compare/grafana-sm-v1.3.0...grafana-sm-v1.3.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **deps:** update grafana/synthetic-monitoring-agent docker tag to v0.71.0 ([#241](https://github.com/BroTEK-Solutions/ha-addons/issues/241)) ([9ea3a15](https://github.com/BroTEK-Solutions/ha-addons/commit/9ea3a1540b7c71c8e2e2af6207dc1bc2280887d2))
+* **deps:** update grafana/synthetic-monitoring-agent docker tag to v0.71.1 ([#267](https://github.com/BroTEK-Solutions/ha-addons/issues/267)) ([031784c](https://github.com/BroTEK-Solutions/ha-addons/commit/031784c0cd95c132378e0da2eeb5a8b4d8f1d9eb))
+* **deps:** update grafana/synthetic-monitoring-agent docker tag to v0.72.0 ([#307](https://github.com/BroTEK-Solutions/ha-addons/issues/307)) ([6a213bb](https://github.com/BroTEK-Solutions/ha-addons/commit/6a213bb7aefb7d9e746fc637a5f0d107b0fd64d8))
+* **deps:** update grafana/synthetic-monitoring-agent docker tag to v0.72.1 ([#340](https://github.com/BroTEK-Solutions/ha-addons/issues/340)) ([b764afb](https://github.com/BroTEK-Solutions/ha-addons/commit/b764afbdd79b00752b5edbfb3343b3c349bf9008))
+* **deps:** update module github.com/eclipse/paho.golang to v0.24.0 ([#343](https://github.com/BroTEK-Solutions/ha-addons/issues/343)) ([3e6abe1](https://github.com/BroTEK-Solutions/ha-addons/commit/3e6abe1ca78a40a6d88d24f57c47e5e67083072e))
+
 ## [1.3.0](https://github.com/BroTEK-Solutions/ha-addons/compare/grafana-sm-v1.2.2...grafana-sm-v1.3.0) (2026-11-06)
 
 

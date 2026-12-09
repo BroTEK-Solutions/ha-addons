@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.6.0](https://github.com/BroTEK-Solutions/ha-addons/compare/alloy-v2.5.0...alloy-v2.6.0) (2026-12-09)
+
+
+### Features
+
+* **alloy-host:** add a Grafana Alloy App variant that can see host processes ([#218](https://github.com/BroTEK-Solutions/ha-addons/issues/218)) ([c130063](https://github.com/BroTEK-Solutions/ha-addons/commit/c130063347df5d129d55d4ae068c0cb7a1939a63))
+
+
+### Bug Fixes
+
+* **alloy:** label host metrics with the node_exporter job ([#348](https://github.com/BroTEK-Solutions/ha-addons/issues/348)) ([025e209](https://github.com/BroTEK-Solutions/ha-addons/commit/025e209e5f9567feeec1866b45fd86aaaa4d9fd6))
+* **deps:** update dependency grafana/alloy to v1.22.0 ([#240](https://github.com/BroTEK-Solutions/ha-addons/issues/240)) ([d8c6390](https://github.com/BroTEK-Solutions/ha-addons/commit/d8c639032605d505d7770aee304b45c8ebf5004c))
+* **deps:** update ghcr.io/home-assistant/base-debian:bookworm docker digest to 27d97db ([#229](https://github.com/BroTEK-Solutions/ha-addons/issues/229)) ([cb2f089](https://github.com/BroTEK-Solutions/ha-addons/commit/cb2f0891acb855e8cb343f8dd5eabd7b85db3347))
+* **deps:** update ghcr.io/home-assistant/base-debian:bookworm docker digest to 50b61b6 ([#284](https://github.com/BroTEK-Solutions/ha-addons/issues/284)) ([6c93293](https://github.com/BroTEK-Solutions/ha-addons/commit/6c9329361bfa394b0fd1747d98931dfc0ab83e82))
+* **deps:** update module github.com/eclipse/paho.golang to v0.24.0 ([#343](https://github.com/BroTEK-Solutions/ha-addons/issues/343)) ([3e6abe1](https://github.com/BroTEK-Solutions/ha-addons/commit/3e6abe1ca78a40a6d88d24f57c47e5e67083072e))
+
 ## [2.5.0](https://github.com/BroTEK-Solutions/ha-addons/compare/alloy-v2.4.4...alloy-v2.5.0) (2026-11-06)
 
 
