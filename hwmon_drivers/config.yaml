@@ -1,0 +1,14 @@
+name: Hardware Sensor Drivers
+version: 0.1.0
+slug: hwmon_drivers
+description: >-
+  Load the motherboard, memory and drive temperature drivers that Home
+  Assistant OS does not build, so fan, voltage and temperature sensors appear.
+url: https://github.com/BroTEK-Solutions/ha-addons/tree/main/hwmon_drivers
+image: ghcr.io/brotek-solutions/app-hwmon-drivers
+arch:
+  - amd64
+startup: system
+boot: auto
+init: false
+kernel_modules: true

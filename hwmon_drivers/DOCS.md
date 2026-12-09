@@ -1,0 +1,76 @@
+# Hardware Sensor Drivers
+
+## What it does
+
+At start the App loads, from its image, the hardware-monitoring kernel modules that Home Assistant
+OS does not build, then stays idle. The drivers stay loaded until Home Assistant OS restarts; the
+App starts with the system, so they come back after every boot.
+
+| Driver | Hardware |
+| --- | --- |
+| `nct6775`, `nct6683` | Nuvoton Super I/O chips on most current Intel and AMD boards: fans, voltages, temperatures |
+| `it87` | ITE Super I/O chips, common on Gigabyte and many small boards |
+| `f71882fg` | Fintek Super I/O chips |
+| `w83627ehf` | older Winbond and Nuvoton Super I/O chips |
+| `asus_wmi_sensors`, `asus-ec-sensors` | ASUS boards that expose sensors through firmware |
+| `drivetemp` | SATA drive temperatures |
+| `jc42`, `spd5118` | DDR4 and DDR5 memory module temperatures |
+| `acpi_power_meter` | ACPI power meters on servers |
+| `intel_pch_thermal` | Intel chipset (PCH) temperature |
+
+A driver whose chip is not present refuses to load. The log reports this as "found no hardware".
+That is the expected result for most of the list on any one machine, not an error.
+
+The App has no options.
+
+## Which Home Assistant OS releases it supports
+
+A kernel module only works with the kernel it was built for. Each release of this App is built for
+the Home Assistant OS releases in [kernels.json](kernels.json): the stable, beta and development
+releases published at the time, for the `generic-x86-64` (bare metal) and `ova` (virtual
+machine) boards.
+
+The image build downloads each listed Home Assistant OS update bundle and checks its pinned
+checksum. It reads the kernel configuration embedded in that kernel, and rebuilds the same kernel
+source with Home Assistant's kernel patches and the drivers above added as modules. It then fails
+unless the only configuration differences are the added modules and the compiler's version text.
+So each module set is built against exactly the configuration the real kernel runs with.
+
+At start the App hashes the running kernel's configuration (`/proc/config.gz`) and loads the set
+built from the identical configuration. If none matches, for example straight after a Home
+Assistant OS update this App release predates, it loads nothing and the log says:
+
+```text
+hwmon-drivers: unsupported: no drivers built for kernel 6.18.70-haos (config ...); this release supports ...
+```
+
+Update the App when a release adds your Home Assistant OS version.
+
+## Security
+
+The App holds one unusual privilege: `kernel_modules`, which lets it load kernel modules. A
+kernel module runs with full control of the machine, so this App is as trusted as the kernel
+itself. It loads only the modules built into its own signed image. Each module was compiled from
+the upstream Linux source in this repository's public CI, and only for a kernel whose
+configuration matches the running one.
+
+The App runs under its own AppArmor profile. It has no network ports, no host network and no
+access to Home Assistant's data. The Supervisor rates it 7 of 8.
+
+Loading a module that did not come with the kernel marks the kernel as tainted (`O`, out of
+tree). This is informational: it changes nothing at run time.
+
+## Troubleshooting
+
+- **No new sensors and every driver "found no hardware".** The board's sensor chip is not one of
+  the drivers above, or it is a virtual machine. Hypervisors do not pass the host's sensor chip
+  through.
+- **"unsupported" in the log.** This App release does not know your Home Assistant OS version.
+  Update the App, or wait for a release that lists it.
+- **A driver "failed".** The log line carries the kernel's reason. Report it with the log, your
+  Home Assistant OS version and your board.
+- **AppArmor.** A denial shows in the host's `dmesg` with `hwmon_drivers` in it. The profile is
+  [apparmor.txt](apparmor.txt).
+
+To stop the drivers loading, stop the App and turn off **Start on boot**. Drivers already loaded stay
+loaded until the next restart.

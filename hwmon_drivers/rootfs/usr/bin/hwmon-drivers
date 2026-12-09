@@ -1,0 +1,74 @@
+#!/bin/sh
+# Load the hwmon driver modules built for exactly the running kernel.
+#
+# The set is chosen by the sha256 of /proc/config.gz, which equals the hash of
+# the config the image build extracted from the published HAOS bundle. A
+# driver that finds no matching chip refuses to load with "No such device":
+# that is the expected result on most boards for most drivers, not an error.
+# This never forces a load and always exits 0, so a kernel the image does not
+# know leaves the App idle instead of restarting it in a loop.
+set -u
+
+sets="${HWMON_DRIVERS_SETS:-/usr/lib/hwmon-drivers}"
+config="${HWMON_DRIVERS_CONFIG:-/proc/config.gz}"
+proc_modules="${HWMON_DRIVERS_PROC_MODULES:-/proc/modules}"
+hwmon="${HWMON_DRIVERS_HWMON:-/sys/class/hwmon}"
+state="${HWMON_DRIVERS_STATE:-/run/hwmon-drivers}"
+insmod="${HWMON_DRIVERS_INSMOD:-insmod}"
+modprobe="${HWMON_DRIVERS_MODPROBE:-modprobe}"
+
+mkdir -p "$state"
+finish() {
+    echo "$1" >"$state/status"
+    echo "hwmon-drivers: $1"
+    exit 0
+}
+
+[ -r "$config" ] || finish "unsupported: the kernel exposes no $config"
+sha="$(zcat "$config" | sha256sum | cut -d' ' -f1)"
+set_dir="$sets/$sha"
+if [ ! -f "$set_dir/load-order" ]; then
+    supported="$(cat "$sets"/*/set.json 2>/dev/null | jq -r '"\(.haos_version) \(.board) (\(.kernel_release))"' 2>/dev/null | sort -u | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
+    finish "unsupported: no drivers built for kernel $(uname -r) (config $sha); this release supports ${supported:-nothing}"
+fi
+
+loaded=""
+absent=""
+failed=""
+while read -r module; do
+    [ -n "$module" ] || continue
+    if grep -q "^$(echo "$module" | tr - _) " "$proc_modules" 2>/dev/null; then
+        echo "hwmon-drivers: $module already loaded"
+        loaded="$loaded $module"
+        continue
+    fi
+    if [ -f "$set_dir/$module.ko" ]; then
+        load() { "$insmod" "$set_dir/$module.ko"; }
+    else
+        # A stock dependency: HAOS ships it, this App does not.
+        load() { "$modprobe" "$module"; }
+    fi
+    if output="$(load 2>&1)"; then
+        echo "hwmon-drivers: $module loaded"
+        loaded="$loaded $module"
+    else
+        case "$output" in
+            *"No such device"*)
+                echo "hwmon-drivers: $module found no hardware"
+                absent="$absent $module"
+                ;;
+            *)
+                echo "hwmon-drivers: $module failed: $output"
+                failed="$failed $module"
+                ;;
+        esac
+    fi
+done <"$set_dir/load-order"
+
+for device in "$hwmon"/hwmon*; do
+    [ -r "$device/name" ] && echo "hwmon-drivers: $(basename "$device") is $(cat "$device/name")"
+done
+if [ -n "$failed" ]; then
+    finish "degraded: loaded${loaded:- none}; failed$failed"
+fi
+finish "ready: loaded${loaded:- none}; no hardware for${absent:- none}"

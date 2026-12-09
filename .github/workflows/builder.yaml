@@ -11,7 +11,7 @@ on:
 permissions: {}
 
 env:
-  MONITORED_FILES: "config.json config.yaml config.yml Dockerfile launcher reporter ui rootfs apparmor.txt"
+  MONITORED_FILES: "config.json config.yaml config.yml Dockerfile launcher reporter ui rootfs apparmor.txt builder kernels.json"
 
 concurrency:
   # PRs supersede old checks. Main publication must retain running AND pending
@@ -96,6 +96,14 @@ jobs:
         with:
           path: "./grafana_sm_browser"
 
+      - name: Lint Hardware Sensor Drivers App metadata
+        id: lint_hwmon
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: frenck/action-addon-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
+        with:
+          path: "./hwmon_drivers"
+
       # continue-on-error above lets every App report diagnostics; use outcome
       # here because conclusion is rewritten to success for a tolerated failure.
       - name: Check all App lint results
@@ -106,10 +114,12 @@ jobs:
           PDC_RESULT: ${{ steps.lint_pdc.outcome }}
           SM_RESULT: ${{ steps.lint_sm.outcome }}
           SM_BROWSER_RESULT: ${{ steps.lint_sm_browser.outcome }}
+          HWMON_RESULT: ${{ steps.lint_hwmon.outcome }}
         run: |
           failed=0
           for result in "alloy:$ALLOY_RESULT" "grafana_pdc:$PDC_RESULT" \
-            "grafana_sm:$SM_RESULT" "grafana_sm_browser:$SM_BROWSER_RESULT"; do
+            "grafana_sm:$SM_RESULT" "grafana_sm_browser:$SM_BROWSER_RESULT" \
+            "hwmon_drivers:$HWMON_RESULT"; do
             app=${result%%:*}
             outcome=${result#*:}
             if [[ "$outcome" != success ]]; then
@@ -258,6 +268,41 @@ jobs:
       - name: Build and smoke-test both complete images
         run: just test-sm-image </dev/null
 
+  hwmon-test:
+    name: Hardware Sensor Drivers tests
+    runs-on: ubuntu-latest
+    # The image compiles the hwmon drivers for every kernel in kernels.json.
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up just
+        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          just-version: '1.59.0'
+
+      # Same pair as the other image lanes: the Actions cache variables reach
+      # `uses:` steps only, and the default docker driver cannot export them.
+      - name: Expose the Actions cache service to BuildKit
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
+
+      - name: Set up a cache-capable Docker builder
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build and smoke-test the complete image
+        run: just test-hwmon-image </dev/null
+
+      - name: Install the AppArmor parser
+        run: just setup-apparmor-tests </dev/null
+
+      - name: Boot the image under its AppArmor profile
+        run: just test-hwmon-apparmor </dev/null
+
   init:
     name: Find changed Apps
     runs-on: ubuntu-latest
@@ -357,7 +402,7 @@ jobs:
 
   build-app:
     name: Build ${{ matrix.app.app }}
-    needs: [init, quality, pdc-test, alloy-generator-test, alloy-init-test, synthetic-monitoring-test]
+    needs: [init, quality, pdc-test, alloy-generator-test, alloy-init-test, synthetic-monitoring-test, hwmon-test]
     if: needs.init.outputs.changed == 'true'
     permissions:
       contents: read
@@ -437,6 +482,7 @@ jobs:
       - alloy-generator-test
       - alloy-init-test
       - synthetic-monitoring-test
+      - hwmon-test
       - build-app
       - security
       - privacy-sweep

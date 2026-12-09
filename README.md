@@ -15,6 +15,7 @@ Home Assistant App repository from BroTEK Solutions.
 | [Grafana Private Data Source Connect](grafana_pdc/) | `amd64`, `aarch64` | Creates an outbound Grafana Cloud Private Data Source Connect tunnel to data sources reachable from Home Assistant. |
 | [Grafana Synthetic Monitoring Probe](grafana_sm/) | `amd64`, `aarch64` | Runs a private Grafana Cloud probe without the Chromium browser runtime. |
 | [Grafana Synthetic Monitoring Probe with Browser Checks](grafana_sm_browser/) | `amd64`, `aarch64` | Runs the browser-capable private probe image for every Synthetic Monitoring check type. |
+| [Hardware Sensor Drivers](hwmon_drivers/) | `amd64` | Loads the motherboard, memory and drive temperature drivers Home Assistant OS does not build, for the HAOS releases it lists. |
 
 Each App has its own configuration and operational documentation in its directory.
 
@@ -29,6 +30,7 @@ tags and GitHub Releases:
 - Grafana PDC: `grafana-pdc-vX.Y.Z`
 - Grafana Synthetic Monitoring: `grafana-sm-vX.Y.Z`
 - Grafana Synthetic Monitoring with browser checks: `grafana-sm-browser-vX.Y.Z`
+- Hardware Sensor Drivers: `hwmon-drivers-vX.Y.Z`
 
 The two Synthetic Monitoring Apps are generated from `synthetic_monitoring_shared/`. Run `just gen`
 after changing their shared launcher,

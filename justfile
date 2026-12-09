@@ -97,7 +97,12 @@ lint:
         grafana_pdc/tests/image-smoke.test.sh \
         grafana_pdc/tests/apparmor.test.sh \
         grafana_pdc/tests/fixtures/bashio \
-        grafana_pdc/tests/fixtures/fake-pdc
+        grafana_pdc/tests/fixtures/fake-pdc \
+        hwmon_drivers/rootfs/usr/bin/hwmon-drivers \
+        hwmon_drivers/builder/build-modules.sh \
+        hwmon_drivers/tests/loader.test.sh \
+        hwmon_drivers/tests/image-smoke.test.sh \
+        hwmon_drivers/tests/apparmor.test.sh
 
 # Type-check project-owned Python.
 [group('check')]
@@ -125,7 +130,7 @@ gen-check:
 
 # Run every test that needs only the language toolchain.
 [group('check')]
-test: test-repo test-pdc test-alloy test-sm
+test: test-repo test-pdc test-alloy test-sm test-hwmon
 
 # Every leg is timed because this recipe measures ~3s locally and ~21s in CI,
 # and the recipe is one workflow step so GitHub reports no breakdown inside it.
@@ -253,14 +258,38 @@ test-sm-image:
     uv run --locked python tests/synthetic_monitoring_image_smoke_test.py local/ha-grafana-sm:smoke standard
     uv run --locked python tests/synthetic_monitoring_image_smoke_test.py local/ha-grafana-sm-browser:smoke browser
 
+# Run the hardware sensor driver loader against fake kernels.
+[group('check')]
+[no-exit-message]
+test-hwmon:
+    bash hwmon_drivers/tests/loader.test.sh
+
+# Build the hardware sensor driver image (compiles every pinned kernel) and smoke-test it.
+[group('check')]
+[no-exit-message]
+test-hwmon-image:
+    just image hwmon_drivers local/ha-hwmon-drivers:smoke
+    bash hwmon_drivers/tests/image-smoke.test.sh local/ha-hwmon-drivers:smoke
+
+# Boot the image under its shipped profile on a Linux AppArmor host; build with test-hwmon-image first.
+[group('check')]
+[no-exit-message]
+test-hwmon-apparmor:
+    bash hwmon_drivers/tests/apparmor.test.sh local/ha-hwmon-drivers:smoke
+
+# Re-pin hwmon_drivers/kernels.json to the HAOS releases Home Assistant publishes.
+[group('gen')]
+hwmon-kernels:
+    uv run --locked python scripts/refresh_hwmon_kernels.py
+
 # Run the toolchain-only pre-commit gate.
 [group('check')]
 check: fmt-check lint typecheck vet gen-check test
 
-# Docker daemon required by test-pdc-image, test-alloy-image, test-alloy-init, and test-sm-image.
+# Docker daemon required by test-pdc-image, test-alloy-image, test-alloy-init, test-sm-image and test-hwmon-image.
 # Run the CI-equivalent gate (Linux with AppArmor and passwordless sudo required).
 [group('check')]
-ci: check test-pdc-image test-pdc-apparmor test-alloy-image test-alloy-apparmor test-alloy-init test-sm-image
+ci: check test-pdc-image test-pdc-apparmor test-alloy-image test-alloy-apparmor test-alloy-init test-sm-image test-hwmon-image test-hwmon-apparmor
 
 # GitHub issues and the BroTEK-Solutions Project; maintainers only (needs the tracker tools and credentials)
 [group('tracker')]

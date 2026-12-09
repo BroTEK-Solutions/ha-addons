@@ -1,0 +1,15 @@
+# Kernel symbols built as modules for every listed HAOS kernel. Each must be
+# a hardware-monitoring driver: the build refuses any config change beyond
+# these modules and the options they select.
+SENSORS_NCT6775
+SENSORS_NCT6683
+SENSORS_IT87
+SENSORS_F71882FG
+SENSORS_W83627EHF
+SENSORS_ASUS_WMI
+SENSORS_ASUS_EC
+SENSORS_DRIVETEMP
+SENSORS_JC42
+SENSORS_SPD5118
+SENSORS_ACPI_POWER
+INTEL_PCH_THERMAL
