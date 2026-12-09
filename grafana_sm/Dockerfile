@@ -28,7 +28,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -o /out/ha-reporter \
     .
 
-FROM grafana/synthetic-monitoring-agent:v0.71.1@sha256:70f2e45cce69378c16f48c34edeab03cdb6cc28b4bd460ffa7883a4ccff9a1d7
+FROM grafana/synthetic-monitoring-agent:v0.72.1@sha256:040eb5319421e6adec3dad6571ce94cb24b481a140fb1ebc0cacc104df3a359c
 
 USER root
 COPY --from=launcher-builder --chown=0:0 --chmod=0500 \

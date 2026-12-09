@@ -8,7 +8,7 @@ run-name: PR ${{ github.event.pull_request.number }} metadata
 
 on:
   pull_request:
-    types: [opened, edited, reopened, synchronize, ready_for_review]
+    types: [opened, edited, reopened, synchronize]
 
 permissions:
   contents: read
@@ -24,7 +24,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    uses: rknightion/.github/.github/workflows/ac-evidence.yml@60a3b9039c652a7c6c124562a8f1b9fef048033c # v1.40.0
+    uses: rknightion/.github/.github/workflows/ac-evidence.yml@811bf676f938740426a100c26e336238387dfb0d # v1.47.0
 
   # The check a ruleset requires. A skipped or cancelled dependency fails it.
   pr-metadata-success:

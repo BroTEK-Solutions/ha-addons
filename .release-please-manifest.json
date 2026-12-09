@@ -3,5 +3,6 @@
   "alloy_host": "1.0.0",
   "grafana_pdc": "1.3.0",
   "grafana_sm": "1.3.0",
-  "grafana_sm_browser": "1.3.0"
+  "grafana_sm_browser": "1.3.0",
+  "hwmon_drivers": "0.1.0"
 }

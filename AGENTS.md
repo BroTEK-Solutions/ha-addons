@@ -34,10 +34,13 @@ or coding agent working in this repository. `CONTRIBUTING.md` has the longer ver
   account ids) in code, commits, issues or pull requests. When the repository has
   `.github/privacy/sweep`, run `python3 .github/privacy/sweep --staged` before you commit.
 - Work is tracked in GitHub issues and labels only; there is no project board. The queue is the
-  open issues labelled `ready`, and the other working labels are `blocked`, `needs-owner`, `p1`,
-  `p2` and `p3`. Maintainers and the owner's agents create, label, comment on and close issues
-  with `gh` (`just tracker`, where the repository has it, is a thin wrapper over `gh`), and every
-  close carries a comment or pull request with the evidence. An outside contributor does not label
+  open issues labelled `ready`. Use `labels.managed` in the [fleet label standard](https://github.com/rknightion/.github/blob/main/fleet/repo-settings-standard.json)
+  for names, colours and meanings. Keep one status on each open issue. Pick one area, or two when
+  the work genuinely crosses areas. When an agent claims work as `queued` or `in-progress`, add a
+  comment naming the run or session and the UTC time. Labels do not gate a merge.
+- Maintainers and the owner's agents create, label, comment on and close issues with `gh`
+  (`just tracker`, where the repository has it, is a thin wrapper over `gh`), and every close
+  carries a comment or pull request with the evidence. An outside contributor does not label
   or close issues.
 
 ### Skills
@@ -72,7 +75,7 @@ with `repo-conventions`:
 - `diagnosing-bugs` before you change code to fix a bug or a failing test.
 - `write-tests` before you add or change tests.
 - `audit-tests` before you judge whether a test suite proves what it claims.
-- `refactor-clean` before a refactor, a rename or a dead code cleanup.
+- `refactor-change` before a refactor, a rename or a dead code cleanup.
 - `find-state-machines` when one lifecycle is spread across flags, callbacks or async work.
 - `write-docs` before you write or restructure documentation.
 - `audit-performance` before you change code for speed or memory, or diagnose a slow path.
@@ -166,14 +169,17 @@ subject on `main`** - so the title needs the prefix. Scope by App: `fix(alloy):`
 **`.yamllint` caps lines at 120 and ignores only `.git/`.** Every YAML file anywhere in the tree is
 linted, tooling config included.
 
-**Python dependencies come from uv, never pip.** A script importing outside the standard library
-declares it in a PEP 723 `# /// script` header and runs under `uv run`; a pure-stdlib script stays on
-bare `python3`. Adding a third-party import means adding the header and switching the justfile
-invocation in the same change, or the script silently depends on whatever the machine happens to
-have - and `pip install --user` cannot rescue it on macOS, where PEP 668 refuses it outright. `uvx`
-covers Python CLI tools; `yamllint` is the only one and is deliberately not installed on the host.
-`tests/repository_workflow_contract_test.py` enforces all of this, including that no `pip install`
-returns to the justfile, the builder workflow or the cloud provisioning script.
+**Repository Python uses the locked 3.15 project, not the host interpreter.** From the checkout,
+run utilities and test scripts with `uv run --locked python <script>`. Pin new imports outside the
+standard library in the dev dependency group and refresh `uv.lock` with `just lock`. This prevents
+a script from working only on machines that happen to have a package installed. The workflow
+contract checks these rules and forbids pip installs in the justfile, builder and cloud setup.
+Cloud setup uses the checkout containing the setup script, not the calling directory's project.
+
+This floor covers development and CI, including host-side image checks. No owned Python runs in
+an App image: the Dockerfiles build Go programs and use the upstream Home Assistant or Grafana
+bases and their runtime. The upstream Home Assistant development container also stays unchanged;
+its own bootstrap is not a repository Python utility. Vended privacy tooling follows the hub.
 
 **`actions/setup-go` needs both `cache: true` and its own `cache-dependency-path`.** The valuable
 half is `GOCACHE`, not the module cache - compiling the stdlib cold costs 10-20s per module, so "no external

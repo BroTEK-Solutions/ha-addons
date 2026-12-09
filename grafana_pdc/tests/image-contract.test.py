@@ -1,14 +1,13 @@
-#!/usr/bin/env python3
 """Static contract checks for the Grafana Private Data Source Connect image."""
 
 from __future__ import annotations
 
-import re
 import hashlib
+import re
 import struct
 import sys
 from pathlib import Path
-
+from typing import NoReturn
 
 APP_DIR = Path(__file__).resolve().parents[1]
 DOCKERFILE = APP_DIR / "Dockerfile"
@@ -17,7 +16,8 @@ ICON = APP_DIR / "icon.png"
 LOGO = APP_DIR / "logo.png"
 BRANDING = APP_DIR / "BRANDING.md"
 
-def fail(message: str) -> None:
+
+def fail(message: str) -> NoReturn:
     print(f"FAIL: {message}", file=sys.stderr)
     raise SystemExit(1)
 
@@ -42,7 +42,9 @@ def main() -> None:
         fail("legacy user bundles trigger writes under /etc during s6 boot")
     bundle = overlay / "user-bundles.d/user/contents.d"
     if not bundle.is_dir() or {path.name for path in bundle.iterdir()} != {
-        "grafana-pdc", "grafana-pdc-ui", "grafana-pdc-reporter"
+        "grafana-pdc",
+        "grafana-pdc-ui",
+        "grafana-pdc-reporter",
     }:
         fail("all PDC services must be activated through the current s6 bundle layout")
 
@@ -118,7 +120,9 @@ def main() -> None:
     if re.search(r"\b(curl|wget)\b[^\n]*(https?|ftp)://", build_setup, re.IGNORECASE):
         fail("runtime must not download binaries from the web")
 
-    healthcheck = re.search(r"^HEALTHCHECK\b(?P<command>[\s\S]*?)(?=^\S|\Z)", dockerfile, re.MULTILINE)
+    healthcheck = re.search(
+        r"^HEALTHCHECK\b(?P<command>[\s\S]*?)(?=^\S|\Z)", dockerfile, re.MULTILINE
+    )
     if not healthcheck:
         fail("Dockerfile must define a Docker HEALTHCHECK")
     health_command = healthcheck.group("command")
@@ -147,7 +151,8 @@ def main() -> None:
     )
     outer_profile = apparmor.split("profile pdc", maxsplit=1)[0]
     outer_rules = {
-        line.strip() for line in outer_profile.splitlines()
+        line.strip()
+        for line in outer_profile.splitlines()
         if line.strip() and not line.lstrip().startswith("#")
     }
     if "file," in outer_rules:
@@ -169,7 +174,9 @@ def main() -> None:
         "/data/ssh/ rwk,",
         "/data/ssh/** rwk,",
     }:
-        fail(f"outer AppArmor writable paths must be confined to runtime and SSH state: {sorted(writable_rules)}")
+        fail(
+            f"outer AppArmor writable paths must be confined to runtime and SSH state: {sorted(writable_rules)}"
+        )
     require(
         outer_profile,
         "network inet stream,",

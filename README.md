@@ -16,6 +16,7 @@ Home Assistant App repository from BroTEK Solutions.
 | [Grafana Private Data Source Connect](grafana_pdc/) | `amd64`, `aarch64` | Creates an outbound Grafana Cloud Private Data Source Connect tunnel to data sources reachable from Home Assistant. |
 | [Grafana Synthetic Monitoring Probe](grafana_sm/) | `amd64`, `aarch64` | Runs a private Grafana Cloud probe without the Chromium browser runtime. |
 | [Grafana Synthetic Monitoring Probe with Browser Checks](grafana_sm_browser/) | `amd64`, `aarch64` | Runs the browser-capable private probe image for every Synthetic Monitoring check type. |
+| [Hardware Sensor Drivers](hwmon_drivers/) | `amd64` | Loads the motherboard, memory and drive temperature drivers Home Assistant OS does not build, for the HAOS releases it lists. |
 
 Each App has its own configuration and operational documentation in its directory.
 
@@ -31,6 +32,7 @@ tags and GitHub Releases:
 - Grafana PDC: `grafana-pdc-vX.Y.Z`
 - Grafana Synthetic Monitoring: `grafana-sm-vX.Y.Z`
 - Grafana Synthetic Monitoring with browser checks: `grafana-sm-browser-vX.Y.Z`
+- Hardware Sensor Drivers: `hwmon-drivers-vX.Y.Z`
 
 The two Synthetic Monitoring Apps are generated from `synthetic_monitoring_shared/`. Run `just gen`
 after changing their shared launcher,
@@ -78,9 +80,9 @@ provider's environment settings (and disable Codex automatic setup):
 bash scripts/cloud-environment-setup.sh
 ```
 
-Codex's universal image and Claude Code's Ubuntu cloud environment supply Python, Node.js, Go, and
-normally Docker. The script supports Codex's non-root setup user and Claude Code's root setup user,
-verifies the available toolchain, and reports when Docker-backed tests cannot run.
+The cloud image must supply `uv`, Node.js and Go. The setup script uses the repository lock to
+prepare Python 3.15 and its tools instead of using the host Python. It supports both a non-root
+and a root setup user and reports when Docker-backed tests cannot run.
 
 ## License
 

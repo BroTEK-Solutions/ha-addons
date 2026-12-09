@@ -19,33 +19,18 @@ log() {
 persist_user_path() {
   mkdir -p "${NPM_BIN}"
 
-  # Add Python user-base bin directory to PATH
-  local python_user_bin
-  python_user_bin="$(python3 -m site --user-base)/bin"
-  mkdir -p "${python_user_bin}"
-
-  # Update current shell PATH with both NPM and Python user bins
   case ":${PATH}:" in
     *":${NPM_BIN}:"*) ;;
     *) export PATH="${NPM_BIN}:${PATH}" ;;
-  esac
-  case ":${PATH}:" in
-    *":${python_user_bin}:"*) ;;
-    *) export PATH="${python_user_bin}:${PATH}" ;;
   esac
 
   # Codex setup and agent commands run in separate shells. Claude's cached
   # setup also retains files, not shell exports. Persist a user-local prefix;
   # /usr/local/bin is already on PATH when Claude runs this script as root.
   if [[ "${NPM_PREFIX}" == "${HOME}/.local" ]]; then
-    local path_line="export PATH=\"\$HOME/.local/bin:\$(python3 -m site --user-base)/bin:\$PATH\""
+    local path_line="export PATH=\"\$HOME/.local/bin:\$PATH\""
     touch "${HOME}/.bashrc"
     grep -Fqx "${path_line}" "${HOME}/.bashrc" || printf '\n%s\n' "${path_line}" >> "${HOME}/.bashrc"
-  else
-    # When running as root, persist Python user-base bin to PATH
-    local python_path_line="export PATH=\"\$(python3 -m site --user-base)/bin:\$PATH\""
-    touch "${HOME}/.bashrc"
-    grep -Fqx "${python_path_line}" "${HOME}/.bashrc" || printf '\n%s\n' "${python_path_line}" >> "${HOME}/.bashrc"
   fi
 }
 
@@ -64,10 +49,16 @@ install_os_tools() {
     apt-get install --yes --no-install-recommends "${missing[@]}"
 }
 
-# Nothing is pip-installed. The six scripts that need a third-party import carry
-# a PEP 723 header and are run with `uv run`; yamllint is run with `uvx`. Both
-# resolve on first use, so this only has to prove uv is present and warm its
-# cache while the network is known good, rather than failing mid-gate later.
+# A setup shell may start outside this checkout or have another venv active.
+# Anchor to this checkout and use a uv-managed interpreter, not one on the
+# caller's PATH. There is no host Python installation or PATH setup to do.
+repo_uv() {
+  env -u VIRTUAL_ENV -u CONDA_PREFIX -u UV_PROJECT_ENVIRONMENT \
+    -u UV_PYTHON -u UV_NO_MANAGED_PYTHON UV_MANAGED_PYTHON=1 \
+    uv --directory "${repo_root}" --project "${repo_root}" "$@"
+}
+
+# Warm the locked project environment while the network is known good.
 verify_uv() {
   command -v uv >/dev/null 2>&1 || {
     log "uv is not installed; enable it in the cloud environment image"
@@ -75,9 +66,9 @@ verify_uv() {
   }
 
   log "warming the uv cache for the gate's Python dependencies"
-  uv run tests/app_contract_test.py >/dev/null
-  uv run alloy/tests/config-schema.test.py >/dev/null
-  uvx yamllint --version >/dev/null
+  repo_uv sync --locked
+  repo_uv run --locked python tests/app_contract_test.py >/dev/null
+  repo_uv run --locked python alloy/tests/config-schema.test.py >/dev/null
 }
 
 download_go_modules() {
@@ -95,7 +86,7 @@ download_go_modules() {
 verify_tools() {
   log "verifying toolchain"
   uv --version
-  uvx yamllint --version
+  repo_uv run --locked yamllint --version
   shellcheck --version | head -n 1
   node --version
   go version
@@ -112,7 +103,9 @@ verify_tools() {
 }
 
 main() {
-  cd "$(git rev-parse --show-toplevel)"
+  local repo_root
+  repo_root="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+  cd "${repo_root}"
   persist_user_path
   install_os_tools
   verify_uv

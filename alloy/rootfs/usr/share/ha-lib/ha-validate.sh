@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # GENERATED FILE - DO NOT EDIT.
 # Source: shared/lib/ha-validate.sh
-# Regenerate: python3 scripts/sync_shared_lib.py
+# Regenerate: just gen
 # ==============================================================================
 # Shared option validators for the BroTEK Home Assistant Apps.
 # ==============================================================================

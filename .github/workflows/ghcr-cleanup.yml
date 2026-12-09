@@ -42,7 +42,7 @@ jobs:
     permissions:
       contents: read
       packages: write # delete package versions
-    uses: rknightion/.github/.github/workflows/ghcr-cleanup.yml@60a3b9039c652a7c6c124562a8f1b9fef048033c # v1.40.0
+    uses: rknightion/.github/.github/workflows/ghcr-cleanup.yml@811bf676f938740426a100c26e336238387dfb0d # v1.47.0
     with:
       packages: "app-alloy,amd64-addon-alloy,aarch64-addon-alloy,\
         amd64-app-alloy,aarch64-app-alloy,app-grafana-pdc,\
@@ -50,6 +50,7 @@ jobs:
         amd64-app-grafana-sm,aarch64-app-grafana-sm,\
         app-grafana-sm-browser,amd64-app-grafana-sm-browser,\
         aarch64-app-grafana-sm-browser,app-alloy-host,\
-        amd64-app-alloy-host,aarch64-app-alloy-host"
+        amd64-app-alloy-host,aarch64-app-alloy-host,app-hwmon-drivers,\
+        amd64-app-hwmon-drivers"
       # Scheduled runs prune for real; a manual dispatch defaults to dry-run.
       dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run || false }}

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Generate the two Synthetic Monitoring Apps from one canonical source tree."""
 
 from __future__ import annotations
@@ -7,7 +6,6 @@ import argparse
 import json
 import sys
 from pathlib import Path
-
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "synthetic_monitoring_shared"
@@ -75,9 +73,7 @@ def expected_files(slug: str, values: dict[str, str]) -> dict[Path, bytes]:
             # artifact and must never reach an image build context.
             if source.name not in {"go.mod", "go.sum"} and source.suffix != ".go":
                 continue
-            result[ROOT / slug / component / source.name] = component_body(
-                source, component
-            )
+            result[ROOT / slug / component / source.name] = component_body(source, component)
     for source in sorted((SOURCE / "assets").iterdir()):
         if source.is_file():
             result[ROOT / slug / source.name] = source.read_bytes()
@@ -90,18 +86,16 @@ def synchronize(check: bool) -> int:
         app_dir = ROOT / slug
         expected = expected_files(slug, values)
         expected_paths = set(expected)
-        existing_paths = {path for path in app_dir.rglob("*") if path.is_file()} if app_dir.exists() else set()
+        existing_paths = (
+            {path for path in app_dir.rglob("*") if path.is_file()} if app_dir.exists() else set()
+        )
         # Dockerfiles remain variant-owned for Renovate. Changelogs remain
         # variant-owned because Release Please prepends package release notes.
         # The MQTT reporter is owned by scripts/sync_shared_lib.py, which copies
         # the same sources into every App; leaving it in this script's deletion
         # set would make the two synchronizers fight over it.
-        existing_paths.difference_update(
-            {app_dir / "Dockerfile", app_dir / "CHANGELOG.md"}
-        )
-        existing_paths = {
-            path for path in existing_paths if path.parent != app_dir / "reporter"
-        }
+        existing_paths.difference_update({app_dir / "Dockerfile", app_dir / "CHANGELOG.md"})
+        existing_paths = {path for path in existing_paths if path.parent != app_dir / "reporter"}
         for destination, content in expected.items():
             if destination.exists() and destination.read_bytes() == content:
                 continue
@@ -125,7 +119,7 @@ def synchronize(check: bool) -> int:
         print("Generated Synthetic Monitoring files are stale:", file=sys.stderr)
         for path in stale:
             print(f"  {path}", file=sys.stderr)
-        print("Run: python3 scripts/sync_synthetic_monitoring_variants.py", file=sys.stderr)
+        print("Run: just gen", file=sys.stderr)
         return 1
     if stale:
         print(f"Synchronized {len(stale)} generated files")
@@ -136,7 +130,9 @@ def synchronize(check: bool) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--check", action="store_true", help="fail instead of rewriting stale generated files")
+    parser.add_argument(
+        "--check", action="store_true", help="fail instead of rewriting stale generated files"
+    )
     args = parser.parse_args()
     return synchronize(args.check)
 

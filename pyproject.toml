@@ -1,0 +1,26 @@
+[project]
+name = "ha-addons-tooling"
+version = "0.1.0"
+requires-python = ">=3.15"
+
+[dependency-groups]
+dev = [
+    "pyyaml==6.0.4",
+    "ruff==0.17.6",
+    "ty==1.3.0",
+    "voluptuous==0.16.0",
+    "yamllint==1.38.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+extend = ".github/python/ruff.toml"
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"pip" = { msg = "Use uv for Python dependencies; pin project imports in the dev dependency group." }
+"ensurepip" = { msg = "Use uv to provision Python dependencies instead of bootstrapping pip." }
+
+[tool.ty.analysis]
+respect-type-ignore-comments = false

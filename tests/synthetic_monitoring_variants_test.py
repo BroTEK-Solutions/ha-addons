@@ -1,8 +1,3 @@
-#!/usr/bin/env python3
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pyyaml"]
-# ///
 """Contracts for generated Grafana Synthetic Monitoring App variants."""
 
 from __future__ import annotations
@@ -11,12 +6,20 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import NoReturn, TypedDict
 
 import yaml
 
-
 ROOT = Path(__file__).resolve().parents[1]
-VARIANTS = {
+
+
+class Variant(TypedDict):
+    name: str
+    image: str
+    tmpfs: bool
+
+
+VARIANTS: dict[str, Variant] = {
     "grafana_sm": {
         "name": "Grafana Synthetic Monitoring Probe",
         "image": "ghcr.io/brotek-solutions/app-grafana-sm",
@@ -30,7 +33,7 @@ VARIANTS = {
 }
 
 
-def fail(message: str) -> None:
+def fail(message: str) -> NoReturn:
     print(f"FAIL: {message}", file=sys.stderr)
     raise SystemExit(1)
 

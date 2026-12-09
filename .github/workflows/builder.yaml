@@ -5,13 +5,13 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, reopened, synchronize, ready_for_review]
+    types: [opened, reopened, synchronize]
   workflow_dispatch:
 
 permissions: {}
 
 env:
-  MONITORED_FILES: "config.json config.yaml config.yml Dockerfile launcher reporter ui rootfs apparmor.txt"
+  MONITORED_FILES: "config.json config.yaml config.yml Dockerfile launcher reporter ui rootfs apparmor.txt builder kernels.json"
 
 concurrency:
   # PRs supersede old checks. Main publication must retain running AND pending
@@ -44,17 +44,25 @@ jobs:
           python-version: "3.15"
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: '0.13.10'
+        uses: rknightion/.github/.github/actions/setup-uv@811bf676f938740426a100c26e336238387dfb0d # v1.47.0
 
-      # -x follows the `# shellcheck source=` directives into the shared
-      # validator library, and --source-path=SCRIPTDIR is what makes them
-      # resolve: without it those paths are read relative to the working
-      # directory rather than the sourcing script, every one misses, and
-      # SC1091 fails the step at info level.
-      - name: Lint repository
-        run: just lint </dev/null
+      - name: Sync locked Python tools
+        run: uv sync --locked </dev/null
+
+      - name: Set up Go for source checks
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: shared/reporter/go.mod
+          cache: true
+          cache-dependency-path: |
+            alloy/ui/go.mod
+            grafana_pdc/ui/go.mod
+            shared/reporter/go.mod
+            synthetic_monitoring_shared/launcher/go.mod
+            synthetic_monitoring_shared/ui/go.mod
+
+      - name: Run the toolchain gate
+        run: just check </dev/null
 
       - name: Lint Alloy App metadata
         id: lint_alloy
@@ -96,24 +104,13 @@ jobs:
         with:
           path: "./grafana_sm_browser"
 
-      - name: Check generated copies
-        run: just gen-check </dev/null
-
-      - name: Set up Go for the shared MQTT reporter
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - name: Lint Hardware Sensor Drivers App metadata
+        id: lint_hwmon
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: frenck/action-addon-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
         with:
-          go-version-file: shared/reporter/go.mod
-          cache: true
-          cache-dependency-path: shared/reporter/go.mod
-
-      - name: Check formatting
-        run: just fmt-check </dev/null
-
-      - name: Vet Go source modules
-        run: just vet </dev/null
-
-      - name: Run repository tests
-        run: just test-repo </dev/null
+          path: "./hwmon_drivers"
 
       # continue-on-error above lets every App report diagnostics; use outcome
       # here because conclusion is rewritten to success for a tolerated failure.
@@ -126,10 +123,12 @@ jobs:
           PDC_RESULT: ${{ steps.lint_pdc.outcome }}
           SM_RESULT: ${{ steps.lint_sm.outcome }}
           SM_BROWSER_RESULT: ${{ steps.lint_sm_browser.outcome }}
+          HWMON_RESULT: ${{ steps.lint_hwmon.outcome }}
         run: |
           failed=0
           for result in "alloy:$ALLOY_RESULT" "alloy_host:$ALLOY_HOST_RESULT" "grafana_pdc:$PDC_RESULT" \
-            "grafana_sm:$SM_RESULT" "grafana_sm_browser:$SM_BROWSER_RESULT"; do
+            "grafana_sm:$SM_RESULT" "grafana_sm_browser:$SM_BROWSER_RESULT" \
+            "hwmon_drivers:$HWMON_RESULT"; do
             app=${result%%:*}
             outcome=${result#*:}
             if [[ "$outcome" != success ]]; then
@@ -156,31 +155,18 @@ jobs:
         with:
           just-version: '1.59.0'
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.15"
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: '0.13.10'
-
-      - name: Set up Go for the PDC status page
+      - name: Set up Go for the PDC AppArmor fixture
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: grafana_pdc/ui/go.mod
           cache: true
           cache-dependency-path: grafana_pdc/ui/go.mod
 
-      - name: Run PDC toolchain tests
-        run: just test-pdc </dev/null
-
       # Same pair as the other cached lanes. PDC was left uncached while it was
       # off the critical path; it is now joint-slowest, so the uncached image
       # build in the step below is worth removing.
       - name: Expose the Actions cache service to BuildKit
-        uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
 
       - name: Set up a cache-capable Docker builder
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -195,7 +181,7 @@ jobs:
         run: just test-pdc-apparmor </dev/null
 
   alloy-generator-test:
-    name: Alloy schema and generator tests
+    name: Alloy image and confinement tests
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -211,26 +197,6 @@ jobs:
         with:
           just-version: '1.59.0'
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.15"
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: '0.13.10'
-
-      - name: Set up Go for the ingress UI
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: alloy/ui/go.mod
-          cache: true
-          cache-dependency-path: alloy/ui/go.mod
-
-      - name: Run Alloy toolchain tests
-        run: just test-alloy </dev/null
-
       # BuildKit's `type=gha` cache backend authenticates to the v2 Actions
       # cache service with ACTIONS_RESULTS_URL and ACTIONS_RUNTIME_TOKEN. GitHub
       # injects both into `uses:` steps and into neither `run:` steps nor the job
@@ -239,7 +205,7 @@ jobs:
       # before the build step: it publishes the variables through GITHUB_ENV,
       # which only later steps read.
       - name: Expose the Actions cache service to BuildKit
-        uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
 
       # The default `docker` driver does not support every cache export backend,
       # so the lane provisions its own docker-container builder rather than
@@ -295,30 +261,56 @@ jobs:
         with:
           just-version: '1.59.0'
 
-      - name: Set up Go for the shared launcher and status page
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: synthetic_monitoring_shared/launcher/go.mod
-          cache: true
-          cache-dependency-path: |
-            synthetic_monitoring_shared/launcher/go.mod
-            synthetic_monitoring_shared/ui/go.mod
-
-      - name: Test the shared launcher and status page
-        run: just test-sm </dev/null
+      - name: Set up uv
+        uses: rknightion/.github/.github/actions/setup-uv@811bf676f938740426a100c26e336238387dfb0d # v1.47.0
 
       # Same pair as the Alloy lane, and needed for the same reason: the two
       # Actions cache variables reach `uses:` steps only, and the default docker
       # driver cannot export every cache backend. This lane builds two images, so
       # it is the larger of the two cache wins.
       - name: Expose the Actions cache service to BuildKit
-        uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
 
       - name: Set up a cache-capable Docker builder
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build and smoke-test both complete images
         run: just test-sm-image </dev/null
+
+  hwmon-test:
+    name: Hardware Sensor Drivers tests
+    runs-on: ubuntu-latest
+    # The image compiles the hwmon drivers for every kernel in kernels.json.
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up just
+        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          just-version: '1.59.0'
+
+      # Same pair as the other image lanes: the Actions cache variables reach
+      # `uses:` steps only, and the default docker driver cannot export them.
+      - name: Expose the Actions cache service to BuildKit
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
+
+      - name: Set up a cache-capable Docker builder
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build and smoke-test the complete image
+        run: just test-hwmon-image </dev/null
+
+      - name: Install the AppArmor parser
+        run: just setup-apparmor-tests </dev/null
+
+      - name: Boot the image under its AppArmor profile
+        run: just test-hwmon-apparmor </dev/null
 
   init:
     name: Find changed Apps
@@ -363,6 +355,9 @@ jobs:
         id: apps
         uses: home-assistant/actions/helpers/find-addons@86d4564712fa02543c808e3a693dd04f9d3f8361 # commit: 86d4564712fa02543c808e3a693dd04f9d3f8361
 
+      - name: Set up uv
+        uses: rknightion/.github/.github/actions/setup-uv@811bf676f938740426a100c26e336238387dfb0d # v1.47.0
+
       - name: Select changed Apps
         id: filter
         shell: bash
@@ -399,7 +394,7 @@ jobs:
             for app in "${changed_apps[@]}"; do
               publish=false
               if [[ "$EVENT_NAME" == "push" && "$TRIGGER_REF" == "refs/heads/main" ]]; then
-                publish=$(python3 scripts/app_version_changed.py "$BASE_SHA" "$HEAD_SHA" "$app")
+                publish=$(uv run --locked python scripts/app_version_changed.py "$BASE_SHA" "$HEAD_SHA" "$app")
               fi
               app_matrix+=("$(jq -nc \
                 --arg app "$app" \
@@ -416,7 +411,7 @@ jobs:
 
   build-app:
     name: Build ${{ matrix.app.app }}
-    needs: [init, quality, pdc-test, alloy-generator-test, alloy-init-test, synthetic-monitoring-test]
+    needs: [init, quality, pdc-test, alloy-generator-test, alloy-init-test, synthetic-monitoring-test, hwmon-test]
     if: needs.init.outputs.changed == 'true'
     permissions:
       contents: read
@@ -444,7 +439,7 @@ jobs:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@60a3b9039c652a7c6c124562a8f1b9fef048033c # v1.40.0
+    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@811bf676f938740426a100c26e336238387dfb0d # v1.47.0
 
   # The Backlog.md board is retired: issues are the queue. A pull request may delete files under
   # backlog/ (or backlog.config.yml) or move them out, never add or change one. Reads the file list
@@ -496,6 +491,7 @@ jobs:
       - alloy-generator-test
       - alloy-init-test
       - synthetic-monitoring-test
+      - hwmon-test
       - build-app
       - security
       - privacy-sweep

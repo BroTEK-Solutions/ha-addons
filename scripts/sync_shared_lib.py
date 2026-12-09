@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Copy the shared option validators into each App rootfs that uses them.
 
 The image build context is the App directory, so a Dockerfile cannot COPY from
@@ -14,7 +13,6 @@ import argparse
 import sys
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "shared" / "lib" / "ha-validate.sh"
 DESTINATION = Path("rootfs/usr/share/ha-lib/ha-validate.sh")
@@ -29,9 +27,7 @@ REPORTER_DESTINATION = Path("reporter")
 REPORTER_CONSUMERS = ("alloy", "grafana_pdc", "grafana_sm", "grafana_sm_browser")
 
 BANNER = (
-    "# GENERATED FILE - DO NOT EDIT.\n"
-    "# Source: shared/lib/ha-validate.sh\n"
-    "# Regenerate: python3 scripts/sync_shared_lib.py\n"
+    "# GENERATED FILE - DO NOT EDIT.\n# Source: shared/lib/ha-validate.sh\n# Regenerate: just gen\n"
 )
 
 
@@ -110,7 +106,7 @@ def synchronize(check: bool) -> int:
         print("Generated shared library copies are stale:", file=sys.stderr)
         for path in stale:
             print(f"  {path}", file=sys.stderr)
-        print("Run: python3 scripts/sync_shared_lib.py", file=sys.stderr)
+        print("Run: just gen", file=sys.stderr)
         return 1
     if stale:
         print(f"Synchronized {len(stale)} generated files")

@@ -300,13 +300,20 @@ discovery.relabel "host" {
     target_label = "instance"
     replacement  = "${INSTANCE_NAME}"
   }
+
+  // The exporter's targets already carry job="integrations/unix", and a scrape's
+  // job_name applies only to targets without a job label, so set it here. Grafana's
+  // Linux node integration dashboards select job="integrations/node_exporter".
+  rule {
+    target_label = "job"
+    replacement  = "integrations/node_exporter"
+  }
 }
 
 prometheus.scrape "host" {
   targets         = discovery.relabel.host.output
   forward_to      = [prometheus.relabel.host_identity.receiver]
   scrape_interval = "${METRICS_SCRAPE_INTERVAL}"
-  job_name        = "integrations/node_exporter"
 }
 
 // --- Pin host identity to the instance name ---

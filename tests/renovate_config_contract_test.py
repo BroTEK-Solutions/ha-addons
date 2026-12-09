@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Regression checks for safe, CI-gated dependency automation."""
 
 from __future__ import annotations
@@ -6,12 +5,12 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-
+from typing import NoReturn
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def fail(message: str) -> None:
+def fail(message: str) -> NoReturn:
     print(f"FAIL: {message}", file=sys.stderr)
     raise SystemExit(1)
 
@@ -61,16 +60,13 @@ def main() -> None:
     )
     if devcontainer.get("matchManagers") != ["devcontainer"]:
         fail("the development-container constraint must not affect other managers")
-    if devcontainer.get("matchPackageNames") != [
-        "ghcr.io/home-assistant/devcontainer"
-    ]:
+    if devcontainer.get("matchPackageNames") != ["ghcr.io/home-assistant/devcontainer"]:
         fail("the development-container constraint must target the official image")
     if devcontainer.get("allowedVersions") != "<6":
         fail("the development container must stay on the officially supported v5 major")
 
     if any(
-        "rknightion/.github" in rule.get("matchDepNames", [])
-        and rule.get("enabled") is False
+        "rknightion/.github" in rule.get("matchDepNames", []) and rule.get("enabled") is False
         for rule in rules
     ):
         fail("release-pinned shared security workflows must remain updateable")

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Generate the host-processes Alloy App (alloy_host/) from the standard one.
 
 alloy/ stays the single source: every change lands there and reaches the
@@ -26,7 +25,6 @@ import json
 import stat
 import sys
 from pathlib import Path
-
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "alloy"
@@ -72,12 +70,24 @@ SUBSTITUTIONS: dict[str, list[tuple[str, str, int]]] = {
     ],
     "rootfs/etc/s6-overlay/s6-rc.d/init-alloy/run": [
         (f"config_or instance_name {INSTANCE[0]})", f"config_or instance_name {INSTANCE[1]})", 1),
-        (f"config_or logs_exclude_addons {EXCLUDED[0]})", f"config_or logs_exclude_addons {EXCLUDED[1]})", 1),
+        (
+            f"config_or logs_exclude_addons {EXCLUDED[0]})",
+            f"config_or logs_exclude_addons {EXCLUDED[1]})",
+            1,
+        ),
     ],
     "rootfs/usr/share/alloy/generate-config.sh": [
         (*ALLOY_URL, 2),
-        (f'INSTANCE_NAME="${{INSTANCE_NAME:-{INSTANCE[0]}}}"', f'INSTANCE_NAME="${{INSTANCE_NAME:-{INSTANCE[1]}}}"', 1),
-        (f'LOGS_EXCLUDE_ADDONS="${{LOGS_EXCLUDE_ADDONS:-{EXCLUDED[0]}}}"', f'LOGS_EXCLUDE_ADDONS="${{LOGS_EXCLUDE_ADDONS:-{EXCLUDED[1]}}}"', 1),
+        (
+            f'INSTANCE_NAME="${{INSTANCE_NAME:-{INSTANCE[0]}}}"',
+            f'INSTANCE_NAME="${{INSTANCE_NAME:-{INSTANCE[1]}}}"',
+            1,
+        ),
+        (
+            f'LOGS_EXCLUDE_ADDONS="${{LOGS_EXCLUDE_ADDONS:-{EXCLUDED[0]}}}"',
+            f'LOGS_EXCLUDE_ADDONS="${{LOGS_EXCLUDE_ADDONS:-{EXCLUDED[1]}}}"',
+            1,
+        ),
     ],
     "ui/main.go": [
         (*ALLOY_URL, 1),
@@ -94,10 +104,18 @@ SUBSTITUTIONS: dict[str, list[tuple[str, str, int]]] = {
         (f'logs_exclude_addons: "{EXCLUDED[0]}"', f'logs_exclude_addons: "{EXCLUDED[1]}"', 1),
     ],
     "ui/static/index.html": [
-        (f'name="instance_name" value="{INSTANCE[0]}"', f'name="instance_name" value="{INSTANCE[1]}"', 1),
+        (
+            f'name="instance_name" value="{INSTANCE[0]}"',
+            f'name="instance_name" value="{INSTANCE[1]}"',
+            1,
+        ),
         (f"Default: <strong>{INSTANCE[0]}</strong>", f"Default: <strong>{INSTANCE[1]}</strong>", 1),
         (f"internal port {ALLOY_PORT[0]}", f"internal port {ALLOY_PORT[1]}", 1),
-        (f'name="logs_exclude_addons" value="{EXCLUDED[0]}"', f'name="logs_exclude_addons" value="{EXCLUDED[1]}"', 1),
+        (
+            f'name="logs_exclude_addons" value="{EXCLUDED[0]}"',
+            f'name="logs_exclude_addons" value="{EXCLUDED[1]}"',
+            1,
+        ),
     ],
     "reporter/specs.go": [
         (*ALLOY_URL, 1),
@@ -107,13 +125,15 @@ SUBSTITUTIONS: dict[str, list[tuple[str, str, int]]] = {
         (f"EXPOSE {INGRESS_PORT[0]}/tcp", f"EXPOSE {INGRESS_PORT[1]}/tcp", 1),
         (
             "COPY --from=reporter-builder /out/ha-reporter /usr/bin/ha-reporter\n",
-            "COPY --from=reporter-builder /out/ha-reporter /usr/bin/ha-reporter\n"
-            "\n"
-            "# Host-processes variant: start through alloy-init, which execs s6-overlay's\n"
-            "# /init when it is PID 1 and otherwise runs the same s6-rc services under\n"
-            "# s6-svscan, because in the host PID namespace s6-overlay cannot be PID 1.\n"
-            "ENV ALLOY_HOST_PROCESSES_VARIANT=true\n"
-            'ENTRYPOINT ["/usr/bin/alloy-init"]\n',
+            (
+                "COPY --from=reporter-builder /out/ha-reporter /usr/bin/ha-reporter\n"
+                "\n"
+                "# Host-processes variant: start through alloy-init, which execs s6-overlay's\n"
+                "# /init when it is PID 1 and otherwise runs the same s6-rc services under\n"
+                "# s6-svscan, because in the host PID namespace s6-overlay cannot be PID 1.\n"
+                "ENV ALLOY_HOST_PROCESSES_VARIANT=true\n"
+                'ENTRYPOINT ["/usr/bin/alloy-init"]\n'
+            ),
             1,
         ),
         ('title="Home Assistant App: Grafana Alloy"', f'title="Home Assistant App: {NAME}"', 1),
@@ -123,9 +143,11 @@ SUBSTITUTIONS: dict[str, list[tuple[str, str, int]]] = {
         ("profile alloy flags=", f"profile {SLUG} flags=", 1),
         (
             "  signal (send) set=(kill,term,int,hup,cont),\n",
-            "  # In the host PID namespace an unrestricted rule would let this App\n"
-            "  # signal host processes. Supervision only ever signals its own tree.\n"
-            "  signal (send) set=(kill,term,int,hup,cont) peer=@{profile_name},\n",
+            (
+                "  # In the host PID namespace an unrestricted rule would let this App\n"
+                "  # signal host processes. Supervision only ever signals its own tree.\n"
+                "  signal (send) set=(kill,term,int,hup,cont) peer=@{profile_name},\n"
+            ),
             1,
         ),
     ],
@@ -143,28 +165,38 @@ def manifest_version() -> str:
 
 
 def variant_config(text: str) -> str:
-    text = substitute(text, "config.yaml", [
-        ("name: Grafana Alloy\n", f"name: {NAME}\n", 1),
-        ("slug: alloy\n", f"slug: {SLUG}\n", 1),
-        ("image: ghcr.io/brotek-solutions/app-alloy\n", f"image: {IMAGE}\n", 1),
-        (
-            "  Ship Home Assistant OS logs, metrics, traces and profiles with Grafana Alloy,\n"
-            "  configured through a guided ingress web interface.\n",
-            "  Grafana Alloy that can also see every process on the Home Assistant OS\n"
-            "  host when you turn its protection mode off, for per-process metrics.\n",
-            1,
-        ),
-        (
-            "host_network: true\n",
-            "host_network: true\n"
-            "# Supervisor applies this only while protection mode is off; that switch is\n"
-            "# the opt-in. With protection mode on the App keeps its own PID namespace.\n"
-            "host_pid: true\n"
-            f"# The standard Alloy App uses 8099 on the same host network.\n"
-            f"ingress_port: {INGRESS_PORT[1]}\n",
-            1,
-        ),
-    ])
+    text = substitute(
+        text,
+        "config.yaml",
+        [
+            ("name: Grafana Alloy\n", f"name: {NAME}\n", 1),
+            ("slug: alloy\n", f"slug: {SLUG}\n", 1),
+            ("image: ghcr.io/brotek-solutions/app-alloy\n", f"image: {IMAGE}\n", 1),
+            (
+                (
+                    "  Ship Home Assistant OS logs, metrics, traces and profiles with Grafana Alloy,\n"
+                    "  configured through a guided ingress web interface.\n"
+                ),
+                (
+                    "  Grafana Alloy that can also see every process on the Home Assistant OS\n"
+                    "  host when you turn its protection mode off, for per-process metrics.\n"
+                ),
+                1,
+            ),
+            (
+                "host_network: true\n",
+                (
+                    "host_network: true\n"
+                    "# Supervisor applies this only while protection mode is off; that switch is\n"
+                    "# the opt-in. With protection mode on the App keeps its own PID namespace.\n"
+                    "host_pid: true\n"
+                    f"# The standard Alloy App uses 8099 on the same host network.\n"
+                    f"ingress_port: {INGRESS_PORT[1]}\n"
+                ),
+                1,
+            ),
+        ],
+    )
     lines = text.splitlines(keepends=True)
     versions = [index for index, line in enumerate(lines) if line.startswith("version:")]
     if len(versions) != 1:
@@ -194,7 +226,11 @@ def wanted_source(relative: Path) -> bool:
             return False
         # Only module sources and embedded assets: a stray `go build` binary in
         # alloy/ui must never reach the variant's build context.
-        return name in {"go.mod", "go.sum"} or relative.suffix == ".go" or relative.parts[:2] == ("ui", "static")
+        return (
+            name in {"go.mod", "go.sum"}
+            or relative.suffix == ".go"
+            or relative.parts[:2] == ("ui", "static")
+        )
     return True
 
 
@@ -224,7 +260,7 @@ def expected_files() -> dict[Path, tuple[bytes, int]]:
     title = "# Grafana Alloy for Home Assistant\n\n"
     if not docs.startswith(title):
         raise ValueError(f"alloy/DOCS.md must start with {title!r}")
-    body = substitute(docs[len(title):], "alloy/DOCS.md", SUBSTITUTIONS["DOCS.md"])
+    body = substitute(docs[len(title) :], "alloy/DOCS.md", SUBSTITUTIONS["DOCS.md"])
     intro = (OVERLAY / "DOCS.md").read_text()
     result[TARGET / "DOCS.md"] = ((intro.rstrip("\n") + "\n\n" + body).encode(), 0o644)
 
@@ -241,10 +277,15 @@ def synchronize(check: bool) -> int:
     stale: list[str] = []
     expected = expected_files()
     existing = {path for path in TARGET.rglob("*") if path.is_file()} if TARGET.exists() else set()
-    existing = {path for path in existing if path.relative_to(TARGET).as_posix() not in VARIANT_OWNED}
+    existing = {
+        path for path in existing if path.relative_to(TARGET).as_posix() not in VARIANT_OWNED
+    }
     for destination, (content, mode) in expected.items():
-        current_mode = destination.stat().st_mode & 0o777 if destination.exists() else None
-        if destination.exists() and destination.read_bytes() == content and (current_mode & 0o111) == (mode & 0o111):
+        if (
+            destination.exists()
+            and destination.read_bytes() == content
+            and (destination.stat().st_mode & 0o111) == (mode & 0o111)
+        ):
             continue
         stale.append(str(destination.relative_to(ROOT)))
         if not check:
@@ -256,7 +297,9 @@ def synchronize(check: bool) -> int:
         if not check:
             unexpected.unlink()
     if not check and TARGET.exists():
-        for directory in sorted((path for path in TARGET.rglob("*") if path.is_dir()), reverse=True):
+        for directory in sorted(
+            (path for path in TARGET.rglob("*") if path.is_dir()), reverse=True
+        ):
             if not any(directory.iterdir()):
                 directory.rmdir()
 
@@ -275,7 +318,9 @@ def synchronize(check: bool) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--check", action="store_true", help="fail instead of rewriting stale generated files")
+    parser.add_argument(
+        "--check", action="store_true", help="fail instead of rewriting stale generated files"
+    )
     return synchronize(parser.parse_args().check)
 
 
