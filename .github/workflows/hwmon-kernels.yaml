@@ -3,11 +3,15 @@ name: Refresh hwmon kernels
 
 # Keeps hwmon_drivers/kernels.json on the Home Assistant OS releases Home
 # Assistant publishes. When the refresh changes the list it opens (or updates)
-# one pull request; it changes nothing else. Merging that pull request releases
-# the App through release-please like any other fix.
+# one pull request and turns on auto-merge, so the pull request lands as soon
+# as its required checks pass: those compile and smoke-test every listed
+# kernel, so a kernel that does not build leaves it open and red. Merged, it
+# releases the App through release-please like any other fix.
 on:
   schedule:
-    - cron: "17 5 * * *"
+    # Every 4 hours: a new beta or RC should reach the App within hours, and a
+    # run with nothing new only makes a few API calls.
+    - cron: "17 */4 * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -70,6 +74,7 @@ jobs:
           tailscale-audience: ${{ secrets.TS_WIF_AUDIENCE }}
 
       - name: Open or update the pull request
+        id: cpr
         if: steps.diff.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
@@ -85,3 +90,11 @@ jobs:
             Task: none, scheduled refresh of the supported kernel list
             Evidence: the Build Apps checks on this pull request compile and smoke-test the drivers for every listed kernel
             Review: none, a generated list whose every entry the image build verifies against pinned checksums
+
+      - name: Merge the pull request once its checks pass
+        if: steps.cpr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ steps.bao.outputs.token }}
+          PR_NUMBER: ${{ steps.cpr.outputs.pull-request-number }}
+          HEAD_SHA: ${{ steps.cpr.outputs.pull-request-head-sha }}
+        run: gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$HEAD_SHA"
