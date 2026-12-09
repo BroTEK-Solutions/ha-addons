@@ -4,5 +4,5 @@
   "grafana_pdc": "1.3.1",
   "grafana_sm": "1.3.1",
   "grafana_sm_browser": "1.3.1",
-  "hwmon_drivers": "0.2.0"
+  "hwmon_drivers": "0.3.0"
 }

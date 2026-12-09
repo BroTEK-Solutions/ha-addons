@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/BroTEK-Solutions/ha-addons/compare/hwmon-drivers-v0.2.0...hwmon-drivers-v0.3.0) (2026-12-09)
+
+
+### Features
+
+* **hwmon_drivers:** keep kernels.json on the published HAOS releases ([#359](https://github.com/BroTEK-Solutions/ha-addons/issues/359)) ([3d1b6e2](https://github.com/BroTEK-Solutions/ha-addons/commit/3d1b6e2e5ce6420385d93a7fb1d8968ec1d7378b))
+
 ## [0.2.0](https://github.com/BroTEK-Solutions/ha-addons/compare/hwmon-drivers-v0.1.0...hwmon-drivers-v0.2.0) (2026-12-09)
 
 
