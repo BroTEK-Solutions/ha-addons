@@ -72,7 +72,8 @@ jobs:
           head="$(jq -r .headRefOid <<<"$pr_json")"
           wait_for_review() {
             echo "Release PR #$pr: $1. It waits for a maintainer."
-            gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --disable-auto 2>/dev/null || true
+            gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --disable-auto ||
+              echo "::warning::could not turn off auto-merge for release PR #$pr (it may not have been on)"
             exit 0
           }
           files="$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json files --jq '[.files[].path] | sort | join(" ")')"
