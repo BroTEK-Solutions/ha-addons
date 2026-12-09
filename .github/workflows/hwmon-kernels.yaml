@@ -73,28 +73,31 @@ jobs:
           tailscale-client-id: ${{ secrets.TS_WIF_CLIENT_ID }}
           tailscale-audience: ${{ secrets.TS_WIF_AUDIENCE }}
 
-      - name: Open or update the pull request
-        id: cpr
+      # Plain git and gh rather than a pull-request action: this repository only
+      # runs allowlisted actions. The bot branch is force-pushed each time; it
+      # holds nothing but the latest refresh. Auto-merge waits for the required
+      # checks, and is re-armed against the head just pushed.
+      - name: Open or update the pull request and turn on auto-merge
         if: steps.diff.outputs.changed == 'true'
-        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
-        with:
-          token: ${{ steps.bao.outputs.token }}
-          branch: chore/hwmon-kernels-refresh
-          delete-branch: true
-          add-paths: hwmon_drivers/kernels.json
-          commit-message: "fix(hwmon_drivers): build for the Home Assistant OS releases now published"
-          title: "fix(hwmon_drivers): build for the Home Assistant OS releases now published"
-          body: |
-            The scheduled refresh found that the Home Assistant OS releases Home Assistant publishes have changed, so it re-pinned `hwmon_drivers/kernels.json` with `just hwmon-kernels`.
-
-            Task: none, scheduled refresh of the supported kernel list
-            Evidence: the Build Apps checks on this pull request compile and smoke-test the drivers for every listed kernel
-            Review: none, a generated list whose every entry the image build verifies against pinned checksums
-
-      - name: Merge the pull request once its checks pass
-        if: steps.cpr.outputs.pull-request-number != ''
         env:
           GH_TOKEN: ${{ steps.bao.outputs.token }}
-          PR_NUMBER: ${{ steps.cpr.outputs.pull-request-number }}
-          HEAD_SHA: ${{ steps.cpr.outputs.pull-request-head-sha }}
-        run: gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$HEAD_SHA"
+          BRANCH: chore/hwmon-kernels-refresh
+          TITLE: "fix(hwmon_drivers): build for the Home Assistant OS releases now published"
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -q -m "$TITLE" -- hwmon_drivers/kernels.json
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
+          pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number --jq '.[0].number // empty')"
+          if [[ -z "$pr" ]]; then
+            gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" --title "$TITLE" --body-file - <<'EOF'
+          The scheduled refresh found that the Home Assistant OS releases Home Assistant publishes have changed, so it re-pinned `hwmon_drivers/kernels.json` with `just hwmon-kernels`. It merges itself once the required checks pass.
+
+          Task: none, scheduled refresh of the supported kernel list
+          Evidence: the Build Apps checks on this pull request compile and smoke-test the drivers for every listed kernel
+          Review: none, a generated list whose every entry the image build verifies against pinned checksums
+          EOF
+            pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number --jq '.[0].number')"
+          fi
+          gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$(git rev-parse HEAD)"
