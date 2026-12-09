@@ -258,11 +258,12 @@ test-sm-image:
     uv run --locked python tests/synthetic_monitoring_image_smoke_test.py local/ha-grafana-sm:smoke standard
     uv run --locked python tests/synthetic_monitoring_image_smoke_test.py local/ha-grafana-sm-browser:smoke browser
 
-# Run the hardware sensor driver loader against fake kernels.
+# Run the hardware sensor driver loader against fake kernels and test the config guard.
 [group('check')]
 [no-exit-message]
 test-hwmon:
     bash hwmon_drivers/tests/loader.test.sh
+    uv run --locked python hwmon_drivers/tests/check-config.test.py
 
 # Build the hardware sensor driver image (compiles every pinned kernel) and smoke-test it.
 [group('check')]

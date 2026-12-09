@@ -581,6 +581,7 @@ def main() -> None:
         "uv run --locked python tests/synthetic_monitoring_image_smoke_test.py local/ha-grafana-sm:smoke standard",
         "uv run --locked python tests/synthetic_monitoring_image_smoke_test.py local/ha-grafana-sm-browser:smoke browser",
         "bash hwmon_drivers/tests/loader.test.sh",
+        "uv run --locked python hwmon_drivers/tests/check-config.test.py",
         "just image hwmon_drivers local/ha-hwmon-drivers:smoke",
         "bash hwmon_drivers/tests/image-smoke.test.sh local/ha-hwmon-drivers:smoke",
     )

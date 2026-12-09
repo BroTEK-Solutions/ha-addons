@@ -46,7 +46,7 @@ done
 # Point the loader at a probe set keyed by a fake config, inside the profile.
 docker exec "$container" sh -c '
     mkdir -p /tmp/probe/sets/x && printf "CONFIG_PROBE=y\n" | gzip >/tmp/probe/config.gz
-    sha="$(zcat /tmp/probe/config.gz | sha256sum | cut -d" " -f1)"
+    sha="$({ zcat /tmp/probe/config.gz; uname -v; } | sha256sum | cut -d" " -f1)"
     mv /tmp/probe/sets/x "/tmp/probe/sets/$sha"
     printf "not an ELF module\n" >"/tmp/probe/sets/$sha/probe.ko"
     echo probe >"/tmp/probe/sets/$sha/load-order"'

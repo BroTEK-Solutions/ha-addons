@@ -1,6 +1,7 @@
-# Kernel symbols built as modules for every listed HAOS kernel. Each must be
-# a hardware-monitoring driver: the build refuses any config change beyond
-# these modules and the options they select.
+# Kernel symbols built as modules for every listed HAOS kernel. The build
+# turns on the first group and refuses any config change beyond these symbols
+# becoming modules (builder/check-config.py), so a dependency a driver selects
+# has to be listed too.
 SENSORS_NCT6775
 SENSORS_NCT6683
 SENSORS_IT87
@@ -13,3 +14,6 @@ SENSORS_JC42
 SENSORS_SPD5118
 SENSORS_ACPI_POWER
 INTEL_PCH_THERMAL
+# Selected by the drivers above, never set directly.
+HWMON_VID
+SENSORS_NCT6775_CORE

@@ -9,6 +9,5 @@ image: ghcr.io/brotek-solutions/app-hwmon-drivers
 arch:
   - amd64
 startup: system
-boot: auto
 init: false
 kernel_modules: true

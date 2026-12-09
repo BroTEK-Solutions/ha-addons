@@ -3,9 +3,15 @@
 For each board the App supports, this reads the stable, beta and dev versions
 Home Assistant publishes, and pins for each distinct version: the RAUC bundle's
 sha256, the kernel version inside it, the kernel.org source tarball's sha256
-and the operating-system git ref whose kernel patches built it. The image build
-then rebuilds exactly those kernels and verifies every download against the
-pins, so a release states which kernels it supports.
+and the operating-system commit whose kernel patches built it. The image build
+then rebuilds exactly those kernels, checking the bundle and kernel source
+against their sha256 and fetching the patches by commit, so a release states
+which kernels it supports.
+
+A release resolves to the commit its tag names. A dev build has no tag, so it
+resolves to the newest successful dev build run on its date. That is right
+for the one daily build the dev channel publishes; a day with two successful
+runs could pick the wrong one, which would show only as different patches.
 
 Downloads each bundle it has not pinned before (about 250 MB). Set GH_TOKEN to
 avoid GitHub's anonymous API rate limit when a dev build has to be resolved.
@@ -84,11 +90,10 @@ def kernel_sha256(version: str) -> str:
 
 
 def haos_ref(version: str) -> str:
-    """A release is its tag; a dev build is the newest successful dev run that day."""
+    """The commit a release tag names, or the newest successful dev run that day."""
     dev = DEV_VERSION.match(version)
     if not dev:
-        fetch(f"{GITHUB_API}/git/ref/tags/{version}")
-        return version
+        return json.loads(fetch(f"{GITHUB_API}/commits/{version}"))["sha"]
     day = datetime.datetime.strptime(dev.group(1), "%Y%m%d").date()
     runs = json.loads(
         fetch(

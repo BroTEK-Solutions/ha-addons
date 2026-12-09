@@ -18,7 +18,8 @@ docker rm "$container-files" >/dev/null
 found=""
 for set in "$extract"/sets/*/; do
     sha="$(basename "$set")"
-    jq -e --arg sha "$sha" '.config_sha256 == $sha' "$set/set.json" >/dev/null || fail "$sha: set.json names another config"
+    jq -e --arg sha "$sha" '.key == $sha and (.kernel_build | startswith("#"))' "$set/set.json" >/dev/null ||
+        fail "$sha: set.json names another key or no build identity"
     release="$(jq -r .kernel_release "$set/set.json")"
     while read -r module; do
         [[ -f "$set/$module.ko" ]] || continue

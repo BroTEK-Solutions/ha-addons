@@ -7,7 +7,8 @@ tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
 
 printf 'CONFIG_A=y\n' | gzip >"$tmp/config.gz"
-sha="$(gzip -dc "$tmp/config.gz" | sha256sum | cut -d' ' -f1)"
+build='#1 SMP PREEMPT_DYNAMIC Tue Dec  1 00:00:00 UTC 2026'
+sha="$({ gzip -dc "$tmp/config.gz"; echo "$build"; } | sha256sum | cut -d' ' -f1)"
 mkdir -p "$tmp/sets/$sha" "$tmp/sets/other" "$tmp/hwmon/hwmon0"
 printf 'regmap-i2c\nhwmon-vid\nnct6775\nit87\nbroken\npresent\n' >"$tmp/sets/$sha/load-order"
 for m in hwmon-vid nct6775 it87 broken present; do : >"$tmp/sets/$sha/$m.ko"; done
@@ -32,7 +33,7 @@ run() {
     CALLS="$tmp/calls" HWMON_DRIVERS_SETS="$tmp/sets" HWMON_DRIVERS_CONFIG="$1" \
         HWMON_DRIVERS_PROC_MODULES="$tmp/modules" HWMON_DRIVERS_HWMON="$tmp/hwmon" \
         HWMON_DRIVERS_STATE="$tmp/state" HWMON_DRIVERS_INSMOD="$tmp/insmod" \
-        HWMON_DRIVERS_MODPROBE="$tmp/modprobe" sh "$LOADER"
+        HWMON_DRIVERS_MODPROBE="$tmp/modprobe" HWMON_DRIVERS_BUILD="${2:-$build}" sh "$LOADER"
 }
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
@@ -51,6 +52,12 @@ rm "$tmp/sets/$sha/broken.ko"
 sed -i.bak '/^broken$/d' "$tmp/sets/$sha/load-order"
 run "$tmp/config.gz" >/dev/null || fail "loader exited non-zero"
 [[ "$(cat "$tmp/state/status")" == "ready: loaded regmap-i2c hwmon-vid nct6775 present; no hardware for it87" ]] || fail "status was: $(cat "$tmp/state/status")"
+
+# Same config, different build: the set must not load.
+: >"$tmp/calls"
+run "$tmp/config.gz" '#2 SMP PREEMPT_DYNAMIC Wed Dec  2 00:00:00 UTC 2026' >/dev/null || fail "another build must not fail the App"
+[[ "$(cat "$tmp/state/status")" == unsupported:* ]] || fail "a set loaded into a different build of the same config"
+[[ ! -s "$tmp/calls" ]] || fail "nothing may load into a different build"
 
 printf 'CONFIG_B=y\n' | gzip >"$tmp/unknown.gz"
 : >"$tmp/calls"

@@ -31,17 +31,20 @@ releases published at the time, for the `generic-x86-64` (bare metal) and `ova` 
 machine) boards.
 
 The image build downloads each listed Home Assistant OS update bundle and checks its pinned
-checksum. It reads the kernel configuration embedded in that kernel, and rebuilds the same kernel
-source with Home Assistant's kernel patches and the drivers above added as modules. It then fails
-unless the only configuration differences are the added modules and the compiler's version text.
-So each module set is built against exactly the configuration the real kernel runs with.
+checksum, then reads the kernel configuration embedded in that kernel. It rebuilds the kernel
+source (checked against kernel.org's checksum) with the kernel patches of the Home Assistant OS
+commit that built the release, and adds the drivers above as modules. It fails unless the only
+configuration differences are those modules and the compiler's version text. So each module set is
+built against exactly the configuration the real kernel runs with.
 
-At start the App hashes the running kernel's configuration (`/proc/config.gz`) and loads the set
-built from the identical configuration. If none matches, for example straight after a Home
-Assistant OS update this App release predates, it loads nothing and the log says:
+At start the App hashes the running kernel's configuration (`/proc/config.gz`) together with its
+build identity (`uname -v`, which carries the build timestamp). It loads only the set built for
+that exact kernel build. If none matches, it loads nothing: for example, straight after a Home
+Assistant OS update this App release predates, or on a later development build with the same
+configuration. The log then says:
 
 ```text
-hwmon-drivers: unsupported: no drivers built for kernel 6.18.70-haos (config ...); this release supports ...
+hwmon-drivers: unsupported: no drivers built for kernel 6.18.70-haos #1 SMP PREEMPT_DYNAMIC ...; this release supports ...
 ```
 
 Update the App when a release adds your Home Assistant OS version.
@@ -50,9 +53,10 @@ Update the App when a release adds your Home Assistant OS version.
 
 The App holds one unusual privilege: `kernel_modules`, which lets it load kernel modules. A
 kernel module runs with full control of the machine, so this App is as trusted as the kernel
-itself. It loads only the modules built into its own signed image. Each module was compiled from
-the upstream Linux source in this repository's public CI, and only for a kernel whose
-configuration matches the running one.
+itself. It inserts only the modules built into its own signed image, each compiled from the
+upstream Linux source in this repository's public CI for the exact kernel build that is running.
+When one of them needs a module Home Assistant OS already ships (`regmap-i2c` on some releases),
+it loads that one from the operating system's own read-only module directory.
 
 The App runs under its own AppArmor profile. It has no network ports, no host network and no
 access to Home Assistant's data. The Supervisor rates it 7 of 8.

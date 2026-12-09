@@ -1,8 +1,10 @@
 #!/bin/sh
 # Load the hwmon driver modules built for exactly the running kernel.
 #
-# The set is chosen by the sha256 of /proc/config.gz, which equals the hash of
-# the config the image build extracted from the published HAOS bundle. A
+# The set is chosen by the sha256 of /proc/config.gz followed by the kernel's
+# build identity (uname -v: build number and timestamp). The image build
+# computes the same key from the kernel in each published HAOS bundle, so a set
+# only ever loads into the exact kernel build it was compiled against. A
 # driver that finds no matching chip refuses to load with "No such device":
 # that is the expected result on most boards for most drivers, not an error.
 # This never forces a load and always exits 0, so a kernel the image does not
@@ -16,6 +18,7 @@ hwmon="${HWMON_DRIVERS_HWMON:-/sys/class/hwmon}"
 state="${HWMON_DRIVERS_STATE:-/run/hwmon-drivers}"
 insmod="${HWMON_DRIVERS_INSMOD:-insmod}"
 modprobe="${HWMON_DRIVERS_MODPROBE:-modprobe}"
+build="${HWMON_DRIVERS_BUILD:-$(uname -v)}"
 
 mkdir -p "$state"
 finish() {
@@ -25,11 +28,11 @@ finish() {
 }
 
 [ -r "$config" ] || finish "unsupported: the kernel exposes no $config"
-sha="$(zcat "$config" | sha256sum | cut -d' ' -f1)"
-set_dir="$sets/$sha"
+key="$({ zcat "$config"; echo "$build"; } | sha256sum | cut -d' ' -f1)"
+set_dir="$sets/$key"
 if [ ! -f "$set_dir/load-order" ]; then
     supported="$(cat "$sets"/*/set.json 2>/dev/null | jq -r '"\(.haos_version) \(.board) (\(.kernel_release))"' 2>/dev/null | sort -u | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
-    finish "unsupported: no drivers built for kernel $(uname -r) (config $sha); this release supports ${supported:-nothing}"
+    finish "unsupported: no drivers built for kernel $(uname -r) $build; this release supports ${supported:-nothing}"
 fi
 
 loaded=""
