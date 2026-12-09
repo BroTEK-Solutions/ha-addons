@@ -2,7 +2,7 @@
 
 app_metadata_contract_test.py covers the Alloy build and release plumbing in
 depth. This file is the complement: a smaller set of rules applied uniformly to
-all four Apps, so a new App cannot ship with an undocumented option, a
+every App, so a new App cannot ship with an undocumented option, a
 translation that drifted from its schema, an unpinned base image or a missing
 health probe.
 
@@ -24,8 +24,12 @@ from pathlib import Path
 import yaml
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-APPS = ("alloy", "grafana_pdc", "grafana_sm", "grafana_sm_browser")
+APPS = ("alloy", "grafana_pdc", "grafana_sm", "grafana_sm_browser", "hwmon_drivers")
 SUPPORTED_ARCHITECTURES = {"aarch64", "amd64"}
+# Apps that cannot exist on every architecture, with the one they support. The
+# hardware sensor drivers are kernel modules for Home Assistant OS's x86-64
+# kernels; the ARM boards' kernels and their sensor drivers are a separate set.
+ARCHITECTURE_EXCEPTIONS = {"hwmon_drivers": {"amd64"}}
 REQUIRED_FILES = (
     "CHANGELOG.md",
     "DOCS.md",
@@ -66,8 +70,9 @@ def check_metadata(slug: str, app_dir: Path, config: dict) -> None:
         f"{slug}: config.yaml image must publish under ghcr.io/brotek-solutions/app-",
     )
     check(
-        set(config.get("arch", [])) == SUPPORTED_ARCHITECTURES,
-        f"{slug}: config.yaml arch must be exactly {sorted(SUPPORTED_ARCHITECTURES)}",
+        set(config.get("arch", [])) == ARCHITECTURE_EXCEPTIONS.get(slug, SUPPORTED_ARCHITECTURES),
+        f"{slug}: config.yaml arch must be exactly "
+        f"{sorted(ARCHITECTURE_EXCEPTIONS.get(slug, SUPPORTED_ARCHITECTURES))}",
     )
     check(
         not (app_dir / "build.yaml").exists(),
@@ -122,7 +127,7 @@ def check_dockerfile(slug: str, app_dir: Path) -> None:
 
     # Every base has to be reproducible. A FROM may reference a build argument,
     # in which case the argument's own default carries the digest.
-    references = re.findall(r"^FROM\s+(\S+)", dockerfile, re.MULTILINE)
+    references = re.findall(r"^FROM\s+(?:--\S+\s+)*(\S+)", dockerfile, re.MULTILINE)
     references += re.findall(r"^ARG\s+BUILD_FROM=(\S+)", dockerfile, re.MULTILINE)
     for reference in references:
         if reference.startswith("${") or "@sha256:" in reference:

@@ -5,9 +5,11 @@ misconfigurations:
       - grafana_pdc/Dockerfile
       - grafana_sm/Dockerfile
       - grafana_sm_browser/Dockerfile
+      - hwmon_drivers/Dockerfile
     expired_at: 2026-10-31
     statement: >-
       Home Assistant Apps start as root for bootstrap or to read Supervisor-owned
       options. Grafana PDC drops to UID/GID 30000 before exec; both Synthetic
       Monitoring launchers drop to UID/GID 12345 before exec; Alloy still needs
-      its existing host journal access. Reassess all four before expiry.
+      its existing host journal access. Hardware Sensor Drivers loads kernel
+      modules, which needs root and CAP_SYS_MODULE. Reassess all five before expiry.

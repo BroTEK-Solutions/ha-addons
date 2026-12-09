@@ -49,6 +49,18 @@
           "path": "config.yaml"
         }
       ]
+    },
+    "hwmon_drivers": {
+      "component": "hwmon-drivers",
+      "package-name": "hwmon-drivers",
+      "release-type": "simple",
+      "extra-files": [
+        {
+          "type": "yaml",
+          "path": "config.yaml",
+          "jsonpath": "$.version"
+        }
+      ]
     }
   }
 }

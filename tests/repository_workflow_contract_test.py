@@ -118,9 +118,9 @@ def check_app_lint_results(steps: list[dict]) -> None:
         for step in steps
         if str(step.get("uses", "")).startswith("frenck/action-addon-linter@")
     ]
-    apps = {"alloy", "grafana_pdc", "grafana_sm", "grafana_sm_browser"}
+    apps = {"alloy", "grafana_pdc", "grafana_sm", "grafana_sm_browser", "hwmon_drivers"}
     if {step.get("with", {}).get("path", "").removeprefix("./") for step in linters} != apps:
-        fail("metadata lint must cover all four Apps")
+        fail("metadata lint must cover every App")
     for step in linters:
         if step.get("continue-on-error") is not True or step.get("if") != "${{ !cancelled() }}":
             fail("every App linter must run after earlier failures and preserve its outcome")
@@ -380,7 +380,7 @@ def main() -> None:
 
     expected_versions = {
         app: str(yaml.safe_load((ROOT / app / "config.yaml").read_text())["version"])
-        for app in ("alloy", "grafana_pdc", "grafana_sm", "grafana_sm_browser")
+        for app in ("alloy", "grafana_pdc", "grafana_sm", "grafana_sm_browser", "hwmon_drivers")
     }
     if release_manifest != expected_versions:
         fail("Release Please manifest versions must match the published App metadata")
@@ -401,6 +401,7 @@ def main() -> None:
         "grafana_pdc": "grafana-pdc",
         "grafana_sm": "grafana-sm",
         "grafana_sm_browser": "grafana-sm-browser",
+        "hwmon_drivers": "hwmon-drivers",
     }
     packages = release_config.get("packages", {})
     if set(packages) != set(expected_components):
@@ -462,9 +463,10 @@ def main() -> None:
         "alloy-generator-test",
         "alloy-init-test",
         "synthetic-monitoring-test",
+        "hwmon-test",
     }
     if "test" in jobs or not test_lanes.issubset(jobs):
-        fail("independent repository and App tests must use five parallel jobs")
+        fail("independent repository and App tests must use six parallel jobs")
 
     def job_text(job_name: str) -> str:
         return json.dumps(jobs[job_name], sort_keys=True)
@@ -483,6 +485,11 @@ def main() -> None:
         ),
         "alloy-init-test": ("just test-alloy-init",),
         "synthetic-monitoring-test": ("just test-sm-image",),
+        "hwmon-test": (
+            "just test-hwmon-image",
+            "just setup-apparmor-tests",
+            "just test-hwmon-apparmor",
+        ),
     }
     for job_name, recipes in expected_recipes.items():
         lane = job_text(job_name)
@@ -497,6 +504,7 @@ def main() -> None:
     for job_name, recipe in (
         ("alloy-generator-test", "test-alloy-apparmor"),
         ("pdc-test", "test-pdc-apparmor"),
+        ("hwmon-test", "test-hwmon-apparmor"),
     ):
         job = jobs[job_name]
         if job.get("continue-on-error") or "if" in job:
@@ -530,7 +538,7 @@ def main() -> None:
 
     for recipe, required in (
         ("check", {"fmt-check", "lint", "typecheck", "vet", "gen-check", "test"}),
-        ("test", {"test-repo", "test-pdc", "test-alloy", "test-sm"}),
+        ("test", {"test-repo", "test-pdc", "test-alloy", "test-sm", "test-hwmon"}),
     ):
         declaration = re.search(rf"^{recipe}: ([^\n]+)$", justfile, re.MULTILINE)
         if declaration is None or not required.issubset(declaration.group(1).split()):
@@ -572,6 +580,10 @@ def main() -> None:
         "just image grafana_sm_browser local/ha-grafana-sm-browser:smoke",
         "uv run --locked python tests/synthetic_monitoring_image_smoke_test.py local/ha-grafana-sm:smoke standard",
         "uv run --locked python tests/synthetic_monitoring_image_smoke_test.py local/ha-grafana-sm-browser:smoke browser",
+        "bash hwmon_drivers/tests/loader.test.sh",
+        "uv run --locked python hwmon_drivers/tests/check-config.test.py",
+        "just image hwmon_drivers local/ha-hwmon-drivers:smoke",
+        "bash hwmon_drivers/tests/image-smoke.test.sh local/ha-hwmon-drivers:smoke",
     )
     for command in expected_justfile_commands:
         if command not in justfile:
@@ -621,6 +633,7 @@ def main() -> None:
         ("alloy-generator-test", "just test-alloy-image"),
         ("synthetic-monitoring-test", "just test-sm-image"),
         ("pdc-test", "just test-pdc-image"),
+        ("hwmon-test", "just test-hwmon-image"),
     ):
         lane_steps = jobs[job_id]["steps"]
         build_step = next(
@@ -786,6 +799,7 @@ def main() -> None:
         "grafana_pdc/Dockerfile",
         "grafana_sm/Dockerfile",
         "grafana_sm_browser/Dockerfile",
+        "hwmon_drivers/Dockerfile",
     }
     if set(trivy_ignores) != {"misconfigurations"}:
         fail("Trivy ignores must not suppress vulnerabilities or secrets")
@@ -793,7 +807,7 @@ def main() -> None:
     if len(root_ignores) != 1 or root_ignores[0].get("id") != "AVD-DS-0002":
         fail("Trivy may ignore only the intentional S6 root-bootstrap finding")
     if set(root_ignores[0].get("paths", [])) != expected_root_paths:
-        fail("the root-startup exception must be scoped to the four current App Dockerfiles")
+        fail("the root-startup exception must be scoped to the current App Dockerfiles")
     if root_ignores[0].get("expired_at") != date(2026, 10, 31):
         fail("the S6 root exception must expire for review on 2026-10-31")
     if not root_ignores[0].get("statement"):
@@ -806,13 +820,14 @@ def main() -> None:
         "grafana-pdc-vX.Y.Z",
         "grafana-sm-vX.Y.Z",
         "grafana-sm-browser-vX.Y.Z",
+        "hwmon-drivers-vX.Y.Z",
         "Conventional Commits",
         "Do not edit an App version manually",
     ):
         if release_documentation not in readme:
             fail(f"README is missing release guidance: {release_documentation}")
 
-    for app in ("alloy", "grafana_pdc", "grafana_sm", "grafana_sm_browser"):
+    for app in ("alloy", "grafana_pdc", "grafana_sm", "grafana_sm_browser", "hwmon_drivers"):
         app_dir = ROOT / app
         for filename in ("README.md", "DOCS.md", "CHANGELOG.md", "translations/en.yaml"):
             if not (app_dir / filename).is_file():

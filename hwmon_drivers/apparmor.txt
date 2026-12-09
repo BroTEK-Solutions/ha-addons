@@ -1,0 +1,38 @@
+#include <tunables/global>
+
+# The App's whole job is to load kernel modules, so it holds sys_module and
+# nothing else beyond what s6-overlay needs to start one oneshot service. It
+# reads the module sets baked into the image, the stock modules HAOS mounts
+# read-only at /lib/modules, and the kernel's config and hwmon class to choose
+# and report a set. It writes only s6 runtime state under /run.
+#
+# Recovery: a missing permission leaves the status "unsupported" or
+# "degraded" in the App log. Set `apparmor: false` in hwmon_drivers/config.yaml
+# while reading the denial in the HAOS host's `dmesg`, then restore it.
+profile hwmon_drivers flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+
+  /{,**} r,
+  signal (send) set=(kill,term,int,hup,cont),
+  signal (receive) set=(kill,term,int,hup,cont) peer=unconfined,
+  signal (receive) set=(kill,term,int,hup,cont) peer=runc,
+  capability sys_module,
+  capability chown,
+  capability kill,
+  capability setgid,
+  capability setuid,
+
+  /init ix,
+  /bin/** ix,
+  /sbin/** ix,
+  /usr/bin/** ix,
+  /usr/sbin/** ix,
+  /run/{s6,s6-rc*,service}/** ix,
+  /package/** ix,
+  /command/** ix,
+  /etc/s6-overlay/** rix,
+  /run/{,**} rwk,
+  /tmp/** rwk,
+  /dev/tty rw,
+  /dev/null rw,
+}
