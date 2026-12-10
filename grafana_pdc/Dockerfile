@@ -10,7 +10,7 @@ WORKDIR /src
 COPY ui/ ./
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -buildid=" -o /out/grafana-pdc-ui .
 
-FROM grafana/pdc-agent:0.0.70@sha256:c1f0d22ae4e460b106321e7773ac65e188a58c4389550946a5eaa8ada7df7843 AS pdc-source
+FROM grafana/pdc-agent:0.0.72@sha256:c457095a77f4272c255d7a1c267283621d88ca32bfbd29172ab1f12daa8e8d53 AS pdc-source
 
 FROM ghcr.io/home-assistant/base:3.24@sha256:5021aac8a4b7f2a1397e23a9749dfe9f736463ffa471df6b200216c68d530fe6
 
