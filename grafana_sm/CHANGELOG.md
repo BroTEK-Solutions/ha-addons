@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.2](https://github.com/BroTEK-Solutions/ha-addons/compare/grafana-sm-v1.3.1...grafana-sm-v1.3.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** build with Go 1.27.5 for GO-2026-7052/7051/7038 ([#379](https://github.com/BroTEK-Solutions/ha-addons/issues/379)) ([b575a30](https://github.com/BroTEK-Solutions/ha-addons/commit/b575a30fbe80ac9d5b4ae80dc484be2adc903c60))
+
 ## [1.3.1](https://github.com/BroTEK-Solutions/ha-addons/compare/grafana-sm-v1.3.0...grafana-sm-v1.3.1) (2026-12-09)
 
 
