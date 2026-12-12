@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.3.2](https://github.com/BroTEK-Solutions/ha-addons/compare/grafana-pdc-v1.3.1...grafana-pdc-v1.3.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** build with Go 1.27.5 for GO-2026-7052/7051/7038 ([#379](https://github.com/BroTEK-Solutions/ha-addons/issues/379)) ([b575a30](https://github.com/BroTEK-Solutions/ha-addons/commit/b575a30fbe80ac9d5b4ae80dc484be2adc903c60))
+* **deps:** update grafana/pdc-agent docker tag to v0.0.70 ([#367](https://github.com/BroTEK-Solutions/ha-addons/issues/367)) ([3ffa5c3](https://github.com/BroTEK-Solutions/ha-addons/commit/3ffa5c3b80f7c7e8dd2c4d706e9d868d7f0a1a40))
+* **deps:** update grafana/pdc-agent docker tag to v0.0.72 ([#377](https://github.com/BroTEK-Solutions/ha-addons/issues/377)) ([cd3da05](https://github.com/BroTEK-Solutions/ha-addons/commit/cd3da058e80eafc0c531b3a04dcaf8030520fed0))
+
 ## [1.3.1](https://github.com/BroTEK-Solutions/ha-addons/compare/grafana-pdc-v1.3.0...grafana-pdc-v1.3.1) (2026-12-09)
 
 
