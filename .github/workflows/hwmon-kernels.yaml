@@ -41,7 +41,7 @@ jobs:
           just-version: '1.59.0'
 
       - name: Set up uv
-        uses: rknightion/.github/.github/actions/setup-uv@760958a49b02f7889874fa65b2a1230ebdf34eb7 # v1.49.0
+        uses: rknightion/.github/.github/actions/setup-uv@41b53d78ad8142acf49daaca75bff262ff923e7a # v1.49.1
 
       - name: Install squashfs-tools
         run: sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools
@@ -67,7 +67,7 @@ jobs:
       - name: Mint a scoped token
         id: bao
         if: steps.diff.outputs.changed == 'true'
-        uses: rknightion/.github/.github/actions/broker-token@760958a49b02f7889874fa65b2a1230ebdf34eb7 # v1.49.0
+        uses: rknightion/.github/.github/actions/broker-token@41b53d78ad8142acf49daaca75bff262ff923e7a # v1.49.1
         with:
           permission-set: release-please-ha-addons
           tailscale-client-id: ${{ secrets.TS_WIF_CLIENT_ID }}
