@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.2](https://github.com/BroTEK-Solutions/ha-addons/compare/grafana-sm-browser-v1.3.1...grafana-sm-browser-v1.3.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **deps:** build with Go 1.27.5 for GO-2026-7052/7051/7038 ([#379](https://github.com/BroTEK-Solutions/ha-addons/issues/379)) ([b575a30](https://github.com/BroTEK-Solutions/ha-addons/commit/b575a30fbe80ac9d5b4ae80dc484be2adc903c60))
+* **deps:** update grafana/synthetic-monitoring-agent docker tag to v0.73.0 ([#388](https://github.com/BroTEK-Solutions/ha-addons/issues/388)) ([3e4ede4](https://github.com/BroTEK-Solutions/ha-addons/commit/3e4ede4b598725e34bf5c1c86c395c1f99467e9b))
+
 ## [1.3.1](https://github.com/BroTEK-Solutions/ha-addons/compare/grafana-sm-browser-v1.3.0...grafana-sm-browser-v1.3.1) (2026-12-09)
 
 
