@@ -15,12 +15,9 @@ The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (mainta
 
 ## Queue
 
-- The queue is open issues labelled `ready` (`gh issue list --state open --label ready`).
 - A charter selects among ready issues by `unit:` labels, kind and priority (`p1` to `p3`).
   Never queue the Renovate Dependency Dashboard, an outside contributor's issue without
   triage, or a `needs-triage` issue.
-- Only the root writes issues and labels, using `gh`. A lane returns the status and
-  the AC ticks it wants.
 - A queue row names the issue as `#N`. A legacy board id (`HAB-0001`) resolves with `just issue <ID>`;
   `.github/tracker/id-map.json` is the map.
 
