@@ -17,11 +17,11 @@
   },
   {
     "board": "generic-x86-64",
-    "version": "19.0.dev20261206",
-    "bundle_sha256": "67f289dab025f9fcac821bba0cf2c2562901f09f2713559767432eb30fbfd5ca",
-    "kernel": "6.18.67",
-    "kernel_sha256": "5101aecb9198c8153f6915b5f5186333b8e5f01b7f19ae465f39c14dc3a0a54c",
-    "haos_ref": "0ffdfaa00ca74a182a9c15e3c99904617a8ce2ff"
+    "version": "19.0.dev20261215",
+    "bundle_sha256": "3bfce51f4aa3f1b48a720b0882a71aabf07427f961500a8e0b95fd2f9e084b3e",
+    "kernel": "6.18.68",
+    "kernel_sha256": "9d7f704852de64d324b3583de3c639762895dfb4a00ef788a7109ac6591e340b",
+    "haos_ref": "6130828e0e55a38e4b2fb073199c42e6254e22ab"
   },
   {
     "board": "generic-x86-64",
@@ -113,11 +113,11 @@
   },
   {
     "board": "ova",
-    "version": "19.0.dev20261206",
-    "bundle_sha256": "a83b1d55f3409dc6d99deef957778a0e220975fcff985f5f89c23720124de818",
-    "kernel": "6.18.67",
-    "kernel_sha256": "5101aecb9198c8153f6915b5f5186333b8e5f01b7f19ae465f39c14dc3a0a54c",
-    "haos_ref": "0ffdfaa00ca74a182a9c15e3c99904617a8ce2ff"
+    "version": "19.0.dev20261215",
+    "bundle_sha256": "675e29216125e2815c782218dd6bb53979887159cd7f4109186cc9bd21fc7921",
+    "kernel": "6.18.68",
+    "kernel_sha256": "9d7f704852de64d324b3583de3c639762895dfb4a00ef788a7109ac6591e340b",
+    "haos_ref": "6130828e0e55a38e4b2fb073199c42e6254e22ab"
   },
   {
     "board": "ova",
