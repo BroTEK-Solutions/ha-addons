@@ -15,9 +15,13 @@ against their sha256 and fetching the patches by commit, so a release states
 which kernels it supports.
 
 A release resolves to the commit its tag names. A dev build has no tag, so it
-resolves to the one successful dev build run that was running when its kernel
-was built: the kernel's build timestamp (`uname -v`) must fall inside exactly
-one run, or the refresh stops rather than guess.
+resolves to the one successful dev build run that built it, or the refresh stops
+rather than guess. Since Home Assistant OS made its builds reproducible
+(operating-system#5266, 14 December 2026) the kernel's build timestamp
+(`uname -v`) is the time of the last commit that changed the build, not the time
+the build ran, so it precedes its run. The run is then the one successful run
+created on the dev version's date, at or after that timestamp. An older build
+stamped the time it ran, which must fall inside exactly one run.
 
 `--check` makes no changes and fails when the stable release of any board is
 not pinned, which is what users lose their sensors to first.
@@ -124,25 +128,34 @@ def haos_ref(version: str, built: datetime.datetime) -> str:
     """The commit a release tag names, or the dev build run that built this kernel."""
     if not DEV_VERSION.match(version):
         return json.loads(fetch(f"{GITHUB_API}/commits/{version}"))["sha"]
-    # A run starts before the kernel it builds and finishes after it.
+    day = datetime.datetime.strptime(version[-8:], "%Y%m%d").replace(tzinfo=datetime.UTC).date()
     since = (built - datetime.timedelta(days=1)).date().isoformat()
+    until = max(built.date(), day).isoformat()
     runs = json.loads(
         fetch(
             f"{GITHUB_API}/actions/workflows/build.yaml/runs"
-            f"?branch=dev&status=success&created={since}..{built.date().isoformat()}&per_page=100"
+            f"?branch=dev&status=success&created={since}..{until}&per_page=100"
         )
     )["workflow_runs"]
 
     def moment(stamp: str) -> datetime.datetime:
         return datetime.datetime.fromisoformat(stamp)
 
-    matches = [
+    # A reproducible build is stamped with a commit's time, before its run was created.
+    reproducible = [
+        run
+        for run in runs
+        if moment(run["created_at"]).date() == day and built <= moment(run["created_at"])
+    ]
+    # An older build is stamped when it ran: after its run started, before it finished.
+    running = [
         run for run in runs if moment(run["created_at"]) <= built <= moment(run["updated_at"])
     ]
+    matches = reproducible or running
     if len(matches) != 1:
         raise SystemExit(
-            f"{version}: {len(matches)} successful dev build runs were running when its kernel"
-            f" was built ({built.isoformat()}); expected exactly one"
+            f"{version}: {len(matches)} successful dev build runs match its kernel built at"
+            f" {built.isoformat()}; expected exactly one"
         )
     return matches[0]["head_sha"]
 

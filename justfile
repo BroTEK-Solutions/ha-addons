@@ -173,6 +173,7 @@ test-repo:
     step 'app_metadata_contract' uv run --locked python tests/app_metadata_contract_test.py
     step 'app_contract' uv run --locked python tests/app_contract_test.py
     step 'app_version_changed' uv run --locked python tests/app_version_changed_test.py
+    step 'refresh_hwmon_kernels' uv run --locked python tests/refresh_hwmon_kernels_test.py
     step 'renovate_config_contract' uv run --locked python tests/renovate_config_contract_test.py
     step 'repository_workflow_contract' just test-workflows
     step 'synthetic_monitoring_variants' uv run --locked python tests/synthetic_monitoring_variants_test.py
