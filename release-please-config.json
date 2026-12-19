@@ -73,6 +73,18 @@
         }
       ],
       "separate-pull-requests": true
+    },
+    "smartctl_exporter": {
+      "component": "smartctl-exporter",
+      "package-name": "smartctl-exporter",
+      "release-type": "simple",
+      "extra-files": [
+        {
+          "type": "yaml",
+          "path": "config.yaml",
+          "jsonpath": "$.version"
+        }
+      ]
     }
   }
 }

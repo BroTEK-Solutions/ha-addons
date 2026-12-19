@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Container liveness check for smartctl_exporter.
+# - In idle mode (no devices configured), passes only while the supervised
+#   smartctl-exporter service is actually up.
+# - In active mode (one or more devices configured), requires HTTP 200 from the
+#   local Prometheus /metrics endpoint.
+set -euo pipefail
+
+STATE_DIR="${STATE_DIR:-/run/smartctl-exporter}"
+SERVICE_DIR="${SERVICE_DIR:-/run/service/smartctl-exporter}"
+SVSTAT_BIN="${SVSTAT_BIN:-/command/s6-svstat}"
+METRICS_URL="${METRICS_URL:-http://127.0.0.1:9633/metrics}"
+CURL_BIN="${CURL_BIN:-curl}"
+
+mode_file="${STATE_DIR}/mode"
+[[ -r "${mode_file}" ]] || exit 1
+mode="$(tr -d '[:space:]' <"${mode_file}")"
+
+case "${mode}" in
+    idle)
+        [[ -d "${SERVICE_DIR}" ]] || exit 1
+        [[ "$("${SVSTAT_BIN}" -o up "${SERVICE_DIR}")" == true ]] || exit 1
+        exit 0
+        ;;
+    active)
+        exec "${CURL_BIN}" -fsS --max-time 4 "${METRICS_URL}" >/dev/null
+        ;;
+    *)
+        exit 1
+        ;;
+esac

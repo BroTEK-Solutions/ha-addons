@@ -24,7 +24,13 @@ CONSUMERS = ("alloy", "grafana_pdc")
 # weight to four build contexts.
 REPORTER_SOURCE = ROOT / "shared" / "reporter"
 REPORTER_DESTINATION = Path("reporter")
-REPORTER_CONSUMERS = ("alloy", "grafana_pdc", "grafana_sm", "grafana_sm_browser")
+REPORTER_CONSUMERS = (
+    "alloy",
+    "grafana_pdc",
+    "grafana_sm",
+    "grafana_sm_browser",
+    "smartctl_exporter",
+)
 
 BANNER = (
     "# GENERATED FILE - DO NOT EDIT.\n# Source: shared/lib/ha-validate.sh\n# Regenerate: just gen\n"

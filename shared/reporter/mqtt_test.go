@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -91,7 +93,7 @@ func startTestReporter(t *testing.T, app, enabled string, port int, credentials 
 	baseTransport := http.DefaultTransport
 	http.DefaultTransport = fixtureTransport(func(r *http.Request) (*http.Response, error) {
 		switch r.URL.Host {
-		case "127.0.0.1:12345", "127.0.0.1:4050", "127.0.0.1:8090":
+		case "127.0.0.1:12345", "127.0.0.1:4050", "127.0.0.1:8090", "127.0.0.1:9633":
 			r = r.Clone(r.Context())
 			r.URL.Host = health.Listener.Addr().String()
 		}
@@ -188,8 +190,11 @@ func TestDisabledReporterWithdrawsRetainedTopicsAndIdles(t *testing.T) {
 
 func TestEnabledReporterPublishesReadableProductAndStableIdentity(t *testing.T) {
 	for app, model := range map[string]string{
-		"alloy": "Grafana Alloy", "grafana_pdc": "Grafana Private Data Source Connect",
-		"grafana_sm": "Grafana Synthetic Monitoring Probe", "grafana_sm_browser": "Grafana Synthetic Monitoring Probe with Browser Checks",
+		"alloy":              "Grafana Alloy",
+		"grafana_pdc":        "Grafana Private Data Source Connect",
+		"grafana_sm":         "Grafana Synthetic Monitoring Probe",
+		"grafana_sm_browser": "Grafana Synthetic Monitoring Probe with Browser Checks",
+		"smartctl_exporter":  "S.M.A.R.T. Disk Health Exporter",
 	} {
 		t.Run(app, func(t *testing.T) {
 			port, events := mqttPeer(t)
@@ -325,6 +330,82 @@ func TestReconnectRefreshesCredentialsAndRepublishesDiscovery(t *testing.T) {
 				break
 			}
 		}
+	}
+}
+
+// Prove AC2 end-to-end over wire-level MQTT: when smartctl_exporter is idle
+// (no disks picked) and nothing answers on :9633, the published state reports
+// running=OFF, healthy=OFF (no problem fault) and omits version (unknown).
+func TestSmartctlExporterIdlePublishesNoFaultOverMQTT(t *testing.T) {
+	modePath := filepath.Join(t.TempDir(), "mode")
+	if err := os.WriteFile(modePath, []byte("idle\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REPORTER_SMARTCTL_MODE_FILE", modePath)
+
+	port, events := mqttPeer(t)
+
+	// Force local :9633 probes to fail as when the exporter is intentionally not running.
+	baseTransport := http.DefaultTransport
+	http.DefaultTransport = fixtureTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "127.0.0.1:9633" {
+			return nil, errors.New("connection refused (exporter idle)")
+		}
+		return baseTransport.RoundTrip(r)
+	})
+	t.Cleanup(func() { http.DefaultTransport = baseTransport })
+
+	supervisor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/addons/self/info":
+			_, _ = fmt.Fprintf(w, `{"result":"ok","data":{"slug":"repository_smartctl_exporter","name":"S.M.A.R.T. Disk Health Exporter","version":"0.1.0"}}`)
+		case "/services/mqtt":
+			_, _ = fmt.Fprintf(w, `{"result":"ok","data":{"host":"127.0.0.1","port":%d,"username":"","password":""}}`, port)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(supervisor.Close)
+	t.Setenv("SUPERVISOR_URL", supervisor.URL)
+	t.Setenv("SUPERVISOR_TOKEN", "fixture-token")
+	t.Setenv("REPORTER_APP", "smartctl_exporter")
+	t.Setenv("REPORTER_MQTT_ENABLED", "true")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	done := make(chan error, 1)
+	go func() { done <- run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil && !errors.Is(err, context.Canceled) {
+				t.Errorf("reporter stopped: %v", err)
+			}
+		case <-time.After(6 * time.Second):
+			t.Error("reporter did not stop")
+		}
+	})
+
+	for {
+		packet := nextMQTT(t, events)
+		pub, ok := packet.(*packets.Publish)
+		if !ok || pub.Topic != "brotek/repository_smartctl_exporter/state" {
+			continue
+		}
+		var state map[string]any
+		if err := json.Unmarshal(pub.Payload, &state); err != nil {
+			t.Fatal(err)
+		}
+		if state["running"] != "OFF" {
+			t.Errorf("idle running = %v, want OFF", state["running"])
+		}
+		if state["healthy"] != "OFF" {
+			t.Errorf("idle healthy (problem) = %v, want OFF (no fault)", state["healthy"])
+		}
+		if _, present := state["version"]; present {
+			t.Errorf("idle version should be omitted (unknown), got %v", state["version"])
+		}
+		return
 	}
 }
 

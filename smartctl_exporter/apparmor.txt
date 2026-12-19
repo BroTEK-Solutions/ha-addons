@@ -1,0 +1,56 @@
+#include <tunables/global>
+
+# Reads stay broad so smartctl can read its drive database, /sys and /proc
+# metadata, and the device nodes the Supervisor maps into the container, and so
+# Go binaries can memory-map their executable segments. Writes are confined to
+# s6 runtime files, temporary files, and legacy s6 hook directories; /data and
+# the mapped storage devices stay read-only.
+#
+# Recovery: a missing permission can stop smartctl from reading a disk, prevent
+# startup, or leave MQTT entities unavailable. Temporarily set `apparmor: false`
+# in a local copy of smartctl_exporter/config.yaml while checking the HAOS
+# host's `dmesg` for `apparmor="DENIED"`, then restore confinement after fixing
+# the specific rule.
+profile smartctl_exporter flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+  #include <abstractions/nameservice>
+
+  # A bare file rule grants writes everywhere; later rules cannot restrict it.
+  /{,**} rm,
+  signal (send) set=(kill,term,int,hup,cont),
+  # Container runtime termination; do not grant signals from arbitrary peers.
+  signal (receive) set=(kill,term,int,hup,cont) peer=unconfined,
+  signal (receive) set=(kill,term,int,hup,cont) peer=runc,
+  capability chown,
+  capability kill,
+  capability setgid,
+  capability setuid,
+  capability sys_admin,
+  capability sys_rawio,
+
+  /init ix,
+  /bin/** ix,
+  /sbin/** ix,
+  /usr/bin/** ix,
+  /usr/sbin/** ix,
+  /run/{s6,s6-rc*,service}/** ix,
+  /package/** ix,
+  /command/** ix,
+  /etc/s6-overlay/** rix,
+  /usr/lib/bashio/** ix,
+
+  # Exporter HTTP listener (:9633), loopback healthcheck, Supervisor API and MQTT broker.
+  network inet stream,
+  network inet6 stream,
+  network inet dgram,
+  network inet6 dgram,
+
+  /etc/services.d/** rwix,
+  /etc/cont-init.d/** rwix,
+  /etc/cont-finish.d/** rwix,
+  /run/{,**} rwk,
+  /tmp/** rwk,
+  /dev/tty rw,
+  /dev/null rw,
+  /data/options.json r,
+}

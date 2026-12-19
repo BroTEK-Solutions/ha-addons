@@ -1,0 +1,21 @@
+---
+configuration:
+  devices:
+    name: Storage devices
+    description: >-
+      One or more storage devices to monitor with smartctl (for example
+      `/dev/nvme0` for an NVMe drive or `/dev/sda` for a SATA drive). Leave
+      empty to keep the App idle without scanning the host. Restart the App
+      after changing this list.
+  mqtt_enabled:
+    name: MQTT health reporting
+    description: >-
+      Publishes App health entities through Home Assistant's MQTT broker.
+      Enabled by default. Turn off to remove these entities when the broker
+      is reachable. Restart the App after changing this option.
+network:
+  9633/tcp: >-
+    Unauthenticated Prometheus metrics endpoint (`/metrics`), including drive
+    models and serial numbers. It is not published to the Home Assistant host
+    by default; map a host port only when an external scraper needs access and
+    restrict that access yourself.

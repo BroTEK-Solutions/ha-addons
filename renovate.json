@@ -30,7 +30,8 @@
     "grafana_sm/ui/**",
     "grafana_sm_browser/reporter/**",
     "grafana_sm_browser/launcher/**",
-    "grafana_sm_browser/ui/**"
+    "grafana_sm_browser/ui/**",
+    "smartctl_exporter/reporter/**"
   ],
   "customManagers": [
     {
@@ -74,6 +75,7 @@
         "grafana/alloy",
         "grafana/pdc-agent",
         "grafana/synthetic-monitoring-agent",
+        "quay.io/prometheuscommunity/smartctl-exporter",
         "ghcr.io/home-assistant/base",
         "ghcr.io/home-assistant/base-debian"
       ],
