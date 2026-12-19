@@ -1,7 +1,8 @@
 # Kernel symbols built as modules for every listed HAOS kernel. The build
-# turns on the first group and refuses any config change beyond these symbols
-# becoming modules (builder/check-config.py), so a dependency a driver selects
-# has to be listed too.
+# turns on the plain symbols directly and refuses any config change beyond
+# these symbols becoming modules (builder/check-config.py). Dependencies
+# selected by those drivers use a `dep:` prefix so they are allowed in the
+# resulting config without being set directly.
 SENSORS_NCT6775
 SENSORS_NCT6683
 SENSORS_IT87
@@ -15,5 +16,5 @@ SENSORS_SPD5118
 SENSORS_ACPI_POWER
 INTEL_PCH_THERMAL
 # Selected by the drivers above, never set directly.
-HWMON_VID
-SENSORS_NCT6775_CORE
+dep:HWMON_VID
+dep:SENSORS_NCT6775_CORE
