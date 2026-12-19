@@ -30,6 +30,9 @@ const (
 	defaultInterval        = 30 * time.Second
 	discoveryRetryInterval = 60 * time.Second
 	probeTimeout           = 5 * time.Second
+	offlinePublishTimeout  = 4 * time.Second
+	disconnectTimeout      = 1 * time.Second
+	shutdownTimeout        = 5 * time.Second
 )
 
 func envOr(key, fallback string) string {
@@ -59,6 +62,9 @@ func awaitBroker(ctx context.Context, supervisor *supervisorClient) (mqttService
 	announced := false
 	for {
 		service, present, err := supervisor.MQTTService(ctx)
+		if ctx.Err() != nil {
+			return mqttService{}, ctx.Err()
+		}
 		switch {
 		case err != nil:
 			log.Printf("could not read the MQTT service from the Supervisor: %v", err)
@@ -125,6 +131,21 @@ func run(ctx context.Context) error {
 	names := topicsFor(info.Slug)
 	connected := make(chan struct{}, 1)
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	// Decouple autopaho's connection lifetime from process shutdown so an
+	// orderly stop can publish and await QoS 1 offline availability before
+	// sending DISCONNECT. lookupCtx still cancels with ctx so Supervisor
+	// lookups during connect or reconnect never stall shutdown.
+	connCtx, cancelConn := context.WithCancel(context.Background())
+	defer cancelConn()
+	lookupCtx, cancelLookup := context.WithCancel(connCtx)
+	defer cancelLookup()
+	stopLookup := context.AfterFunc(ctx, cancelLookup)
+	defer stopLookup()
+
 	// The retained will message is what marks every entity unavailable if this
 	// reporter dies, rather than leaving Home Assistant showing a stale value
 	// forever.
@@ -137,7 +158,10 @@ func run(ctx context.Context) error {
 		// the destination and credentials together, never send new credentials
 		// to an obsolete destination after Supervisor changes the broker.
 		ConnectPacketBuilder: func(packet *paho.Connect, target *url.URL) (*paho.Connect, error) {
-			fresh, present, err := supervisor.MQTTService(ctx)
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			fresh, present, err := supervisor.MQTTService(lookupCtx)
 			if err != nil {
 				return nil, err
 			}
@@ -161,13 +185,20 @@ func run(ctx context.Context) error {
 			default:
 			}
 		},
+		OnConnectionDown: func() bool {
+			return ctx.Err() == nil && lookupCtx.Err() == nil
+		},
 		WillMessage: &paho.WillMessage{
 			Topic:   names.availability,
 			Payload: []byte(payloadOffline),
 			QoS:     1,
 			Retain:  true,
 		},
-		OnConnectError: func(err error) { log.Printf("MQTT connection attempt failed: %v", err) },
+		OnConnectError: func(err error) {
+			if ctx.Err() == nil && lookupCtx.Err() == nil {
+				log.Printf("MQTT connection attempt failed: %v", err)
+			}
+		},
 		ClientConfig: paho.ClientConfig{
 			ClientID: topicRoot + "-" + info.Slug,
 		},
@@ -177,11 +208,12 @@ func run(ctx context.Context) error {
 		config.WillMessage = nil
 	}
 
-	connection, err := autopaho.NewConnection(ctx, config)
+	connection, err := autopaho.NewConnection(connCtx, config)
 	if err != nil {
 		return err
 	}
 	if err := connection.AwaitConnection(ctx); err != nil {
+		_ = closeConnection(connection, cancelLookup, cancelConn, shutdownTimeout)
 		return err
 	}
 	if !enabled {
@@ -192,17 +224,19 @@ func run(ctx context.Context) error {
 			if err == nil {
 				break
 			}
+			if ctx.Err() != nil {
+				_ = closeConnection(connection, cancelLookup, cancelConn, shutdownTimeout)
+				return ctx.Err()
+			}
 			log.Printf("MQTT health reporting is disabled; discovery cleanup will retry: %v", err)
 			select {
 			case <-ctx.Done():
+				_ = closeConnection(connection, cancelLookup, cancelConn, shutdownTimeout)
 				return ctx.Err()
 			case <-time.After(discoveryRetryInterval):
 			}
 		}
-		shutdown, cancel := context.WithTimeout(ctx, 5*time.Second)
-		err := connection.Disconnect(shutdown)
-		cancel()
-		if err != nil {
+		if err := closeConnection(connection, cancelLookup, cancelConn, shutdownTimeout); err != nil {
 			return err
 		}
 		log.Printf("MQTT health reporting is disabled; retained discovery removed")
@@ -213,11 +247,35 @@ func run(ctx context.Context) error {
 	}
 	log.Printf("publishing %d Home Assistant entities for %s over MQTT", len(entities), info.Slug)
 
+	shutdownEnabled := func() {
+		// Mark the entities unavailable on an orderly shutdown; the will
+		// message only covers the disorderly case. connCtx stays open until
+		// QoS 1 acknowledgement returns so Disconnect cannot race Publish.
+		publishCtx, cancelPublish := context.WithTimeout(context.WithoutCancel(ctx), offlinePublishTimeout)
+		ack, err := connection.Publish(publishCtx, &paho.Publish{
+			Topic:   names.availability,
+			QoS:     1,
+			Retain:  true,
+			Payload: []byte(payloadOffline),
+		})
+		cancelPublish()
+		if err != nil {
+			log.Printf("could not publish offline availability on shutdown: %v", err)
+		} else if ack == nil || ack.ReasonCode >= 0x80 {
+			log.Printf("broker rejected offline availability on shutdown")
+		}
+		_ = closeConnection(connection, cancelLookup, cancelConn, disconnectTimeout)
+	}
+
 	collector := newCollector(&http.Client{Timeout: probeTimeout})
 	announce := true
 	ticker := time.NewTicker(pollInterval())
 	defer ticker.Stop()
 	for {
+		if ctx.Err() != nil {
+			shutdownEnabled()
+			return nil
+		}
 		select {
 		case <-connected:
 			announce = true
@@ -227,45 +285,73 @@ func run(ctx context.Context) error {
 			publication, cancel := context.WithTimeout(ctx, 15*time.Second)
 			err := announceDiscovery(publication, connection, entities, info)
 			cancel()
+			if ctx.Err() != nil {
+				shutdownEnabled()
+				return nil
+			}
 			announce = err != nil
-			if err != nil && ctx.Err() == nil {
+			if err != nil {
 				log.Printf("could not announce MQTT discovery/availability; will retry: %v", err)
 			}
 		}
 		// Each probe already has its own HTTP timeout. Give publication a
 		// fresh budget after collection so slow probes cannot leave stale state.
-		state, err := buildState(collector.Collect(ctx, entities))
-		publication, cancel := context.WithTimeout(ctx, 15*time.Second)
+		values := collector.Collect(ctx, entities)
+		if ctx.Err() != nil {
+			shutdownEnabled()
+			return nil
+		}
+		state, err := buildState(values)
 		if err != nil {
 			log.Printf("could not encode the state payload: %v", err)
-		} else if _, err := connection.Publish(publication, &paho.Publish{
-			Topic:   names.state,
-			QoS:     0,
-			Retain:  true,
-			Payload: state,
-		}); err != nil && ctx.Err() == nil {
-			log.Printf("could not publish state: %v", err)
+		} else {
+			publication, cancel := context.WithTimeout(ctx, 15*time.Second)
+			_, err := connection.Publish(publication, &paho.Publish{
+				Topic:   names.state,
+				QoS:     0,
+				Retain:  true,
+				Payload: state,
+			})
+			cancel()
+			if ctx.Err() != nil {
+				shutdownEnabled()
+				return nil
+			}
+			if err != nil {
+				log.Printf("could not publish state: %v", err)
+			}
 		}
 
-		cancel()
 		select {
 		case <-connected:
 			announce = true
 		case <-ctx.Done():
-			// Mark the entities unavailable on an orderly shutdown; the will
-			// message only covers the disorderly case.
-			shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			_, _ = connection.Publish(shutdown, &paho.Publish{
-				Topic:   names.availability,
-				QoS:     1,
-				Retain:  true,
-				Payload: []byte(payloadOffline),
-			})
-			_ = connection.Disconnect(shutdown)
-			cancel()
+			shutdownEnabled()
 			return nil
 		case <-ticker.C:
 		}
+	}
+}
+
+func closeConnection(
+	connection *autopaho.ConnectionManager,
+	cancelLookup context.CancelFunc,
+	cancelConn context.CancelFunc,
+	timeout time.Duration,
+) error {
+	cancelLookup()
+	shutdown, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	err := connection.Disconnect(shutdown)
+	cancelConn()
+	if err == nil {
+		return nil
+	}
+	select {
+	case <-connection.Done():
+		return nil
+	default:
+		return err
 	}
 }
 
@@ -298,6 +384,9 @@ func announceDiscovery(ctx context.Context, connection *autopaho.ConnectionManag
 func awaitAppInfo(ctx context.Context, supervisor *supervisorClient) (appInfo, error) {
 	for {
 		info, err := supervisor.AppInfo(ctx)
+		if ctx.Err() != nil {
+			return appInfo{}, ctx.Err()
+		}
 		if err == nil && info.Slug != "" {
 			return info, nil
 		}
