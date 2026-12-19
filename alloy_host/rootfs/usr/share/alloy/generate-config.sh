@@ -279,7 +279,9 @@ cat <<ALLOYCONFIG
 prometheus.exporter.unix "host" {
   // procfs_path/sysfs_path stay at defaults: the non-namespaced files already
   // carry host-wide values, and host_network fixes the net-namespaced ones.
-  disable_collectors = ["ipvs", "btrfs", "infiniband", "xfs", "zfs", "nfs", "nfsd", "mdadm"]
+  // Docker masks /sys/devices/virtual/powercap in non-privileged containers, so
+  // rapl reads no energy counters while still reporting collector success.
+  disable_collectors = ["ipvs", "btrfs", "infiniband", "xfs", "zfs", "nfs", "nfsd", "mdadm", "rapl"]
 
   filesystem {
     // Drop pseudo/virtual filesystems and the container's own plumbing.
