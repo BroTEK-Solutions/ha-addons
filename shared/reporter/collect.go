@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -25,10 +26,22 @@ const (
 )
 
 type probe struct {
-	Kind   probeKind
-	URL    string
-	Metric string
-	Label  string
+	Kind     probeKind
+	URL      string
+	Metric   string
+	Label    string
+	IdleFile string // When present and equal to "idle", the service is intentionally idle.
+}
+
+func isIdle(path string) bool {
+	if path == "" {
+		return false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	return strings.TrimSpace(string(data)) == "idle"
 }
 
 // sample is one parsed line of the Prometheus text exposition format.
@@ -169,14 +182,28 @@ func (c *collector) samples(ctx context.Context, url string) ([]sample, error) {
 // payload_on and payload_off apply, numbers for sensors, and null for anything
 // currently unavailable, which Home Assistant renders as unknown.
 func (c *collector) Collect(ctx context.Context, entities []entitySpec) map[string]any {
-	// One scrape per distinct endpoint per cycle, not one per entity.
+	// One probe per distinct endpoint per cycle, not one per entity.
+	statuses := map[string]bool{}
 	scraped := map[string][]sample{}
 	state := map[string]any{}
 	for _, entity := range entities {
 		switch entity.Probe.Kind {
 		case probeHTTPStatus:
-			state[entity.Key] = entity.boolPayload(c.statusOK(ctx, entity.Probe.URL))
+			ok := isIdle(entity.Probe.IdleFile)
+			if !ok {
+				cached, seen := statuses[entity.Probe.URL]
+				if !seen {
+					cached = c.statusOK(ctx, entity.Probe.URL)
+					statuses[entity.Probe.URL] = cached
+				}
+				ok = cached
+			}
+			state[entity.Key] = entity.boolPayload(ok)
 		case probeMetric, probeMetricLabel:
+			if isIdle(entity.Probe.IdleFile) {
+				state[entity.Key] = nil
+				continue
+			}
 			samples, seen := scraped[entity.Probe.URL]
 			if !seen {
 				collected, err := c.samples(ctx, entity.Probe.URL)

@@ -1,0 +1,16 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash
+# Unlike the exporter itself, a reporter failure must NOT halt the App: disk
+# metrics are the product, these entities are a convenience. Back off so a
+# deterministic fault cannot become a hot restart loop.
+declare exit_code="${1:-0}"
+declare exit_signal="${2:-0}"
+
+if [[ "${exit_code}" -eq 256 ]] && [[ "${exit_signal}" -eq 15 ]]; then
+    exit 0
+fi
+if [[ "${exit_code}" -ne 0 ]]; then
+    printf 'smartctl-exporter-reporter: exited (code %s); the exporter is unaffected. Retrying shortly.\n' "${exit_code}" >&2
+    sleep 30
+fi
+exit 0

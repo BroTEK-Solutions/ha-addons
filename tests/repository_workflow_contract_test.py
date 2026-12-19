@@ -124,6 +124,7 @@ def check_app_lint_results(steps: list[dict]) -> None:
         "grafana_sm_browser",
         "hwmon_drivers",
         "alloy_host",
+        "smartctl_exporter",
     }
     if {step.get("with", {}).get("path", "").removeprefix("./") for step in linters} != apps:
         fail("metadata lint must cover every App")
@@ -393,6 +394,7 @@ def main() -> None:
             "grafana_sm_browser",
             "hwmon_drivers",
             "alloy_host",
+            "smartctl_exporter",
         )
     }
     if release_manifest != expected_versions:
@@ -427,6 +429,7 @@ def main() -> None:
         "grafana_sm": "grafana-sm",
         "grafana_sm_browser": "grafana-sm-browser",
         "hwmon_drivers": "hwmon-drivers",
+        "smartctl_exporter": "smartctl-exporter",
     }
     packages = release_config.get("packages", {})
     if set(packages) != set(expected_components):
@@ -502,9 +505,10 @@ def main() -> None:
         "alloy-init-test",
         "synthetic-monitoring-test",
         "hwmon-test",
+        "smartctl-test",
     }
     if "test" in jobs or not test_lanes.issubset(jobs):
-        fail("independent repository and App tests must use six parallel jobs")
+        fail("independent repository and App tests must use seven parallel jobs")
 
     def job_text(job_name: str) -> str:
         return json.dumps(jobs[job_name], sort_keys=True)
@@ -528,6 +532,11 @@ def main() -> None:
             "just setup-apparmor-tests",
             "just test-hwmon-apparmor",
         ),
+        "smartctl-test": (
+            "just test-smartctl-image",
+            "just setup-apparmor-tests",
+            "just test-smartctl-apparmor",
+        ),
     }
     for job_name, recipes in expected_recipes.items():
         lane = job_text(job_name)
@@ -543,6 +552,7 @@ def main() -> None:
         ("alloy-generator-test", "test-alloy-apparmor"),
         ("pdc-test", "test-pdc-apparmor"),
         ("hwmon-test", "test-hwmon-apparmor"),
+        ("smartctl-test", "test-smartctl-apparmor"),
     ):
         job = jobs[job_name]
         if job.get("continue-on-error") or "if" in job:
@@ -576,7 +586,7 @@ def main() -> None:
 
     for recipe, required in (
         ("check", {"fmt-check", "lint", "typecheck", "vet", "gen-check", "test"}),
-        ("test", {"test-repo", "test-pdc", "test-alloy", "test-sm", "test-hwmon"}),
+        ("test", {"test-repo", "test-pdc", "test-alloy", "test-sm", "test-hwmon", "test-smartctl"}),
     ):
         declaration = re.search(rf"^{recipe}: ([^\n]+)$", justfile, re.MULTILINE)
         if declaration is None or not required.issubset(declaration.group(1).split()):
@@ -625,6 +635,11 @@ def main() -> None:
         "uv run --locked python hwmon_drivers/tests/check-config.test.py",
         "just image hwmon_drivers local/ha-hwmon-drivers:smoke",
         "bash hwmon_drivers/tests/image-smoke.test.sh local/ha-hwmon-drivers:smoke",
+        "uv run --locked python smartctl_exporter/tests/config-schema.test.py",
+        "uv run --locked python smartctl_exporter/tests/image-contract.test.py",
+        "bash smartctl_exporter/tests/service.test.sh",
+        "just image smartctl_exporter local/ha-smartctl-exporter:smoke",
+        "bash smartctl_exporter/tests/image-smoke.test.sh local/ha-smartctl-exporter:smoke",
     )
     for command in expected_justfile_commands:
         if command not in justfile:
@@ -675,6 +690,7 @@ def main() -> None:
         ("synthetic-monitoring-test", "just test-sm-image"),
         ("pdc-test", "just test-pdc-image"),
         ("hwmon-test", "just test-hwmon-image"),
+        ("smartctl-test", "just test-smartctl-image"),
     ):
         lane_steps = jobs[job_id]["steps"]
         build_step = next(
@@ -849,6 +865,7 @@ def main() -> None:
         "grafana_sm/Dockerfile",
         "grafana_sm_browser/Dockerfile",
         "hwmon_drivers/Dockerfile",
+        "smartctl_exporter/Dockerfile",
     }
     if set(trivy_ignores) != {"misconfigurations"}:
         fail("Trivy ignores must not suppress vulnerabilities or secrets")
@@ -871,6 +888,7 @@ def main() -> None:
         "grafana-sm-browser-vX.Y.Z",
         "alloy-host-vX.Y.Z",
         "hwmon-drivers-vX.Y.Z",
+        "smartctl-exporter-vX.Y.Z",
         "Conventional Commits",
         "Do not edit an App version manually",
     ):
@@ -884,6 +902,7 @@ def main() -> None:
         "grafana_sm_browser",
         "hwmon_drivers",
         "alloy_host",
+        "smartctl_exporter",
     ):
         app_dir = ROOT / app
         for filename in ("README.md", "DOCS.md", "CHANGELOG.md", "translations/en.yaml"):
