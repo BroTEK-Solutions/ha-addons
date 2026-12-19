@@ -544,11 +544,5 @@ jobs:
         needs.ci-success.result == 'success'
       }}
     permissions:
-      contents: write
-      issues: write
-      pull-requests: write
-      id-token: write # Passed to the reusable workflow so it can mint a broker token.
+      id-token: write # Passed to the reusable workflow for GitHub App OIDC token exchange.
     uses: ./.github/workflows/release.yaml
-    secrets:
-      TS_WIF_CLIENT_ID: ${{ secrets.TS_WIF_CLIENT_ID }}
-      TS_WIF_AUDIENCE: ${{ secrets.TS_WIF_AUDIENCE }}
