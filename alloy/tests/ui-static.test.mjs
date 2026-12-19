@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+const require = createRequire(import.meta.url);
+const appPath = fileURLToPath(new URL("../ui/static/app.js", import.meta.url));
 
 const html = await readFile(new URL("../ui/static/index.html", import.meta.url), "utf8");
 const css = await readFile(new URL("../ui/static/app.css", import.meta.url), "utf8");
@@ -266,7 +271,7 @@ globalThis.fetch = async (url, options = {}) => {
   };
 };
 
-await import("../ui/static/app.js");
+require(appPath);
 await new Promise((resolve) => setTimeout(resolve, 0));
 
 assert.equal(secretField.value, "", "reload must discard a typed secret");
@@ -462,9 +467,17 @@ console.log("PASS: a nested Fleet card cannot re-enable its required fields in L
 
 // The reset control must remain available independently of a failed config
 // fetch; status is the separate recovery channel, not the damaged store.
+// Evict the cached CommonJS module so app.js runs from a truly fresh page boot
+// when api/config fails.
+settingsRecovery.hidden = true;
 settingsUnreadable = true;
-await import(`../ui/static/app.js?recovery=${Date.now()}`);
+notice.textContent = "";
+notice.className = "";
+delete require.cache[appPath];
+require(appPath);
 await new Promise((resolve) => setTimeout(resolve, 0));
+assert.equal(notice.className, "error", "failed config load on fresh boot must report an error notice");
+assert.match(notice.textContent, /Saved settings cannot be read/);
 assert.equal(settingsRecovery.hidden, false, "failed config load must not hide safe-mode recovery");
 assert.equal(recoverSettingsButton.disabled, true, "recovery requires explicit confirmation");
 confirmSettingsRecovery.checked = true;
@@ -478,10 +491,8 @@ assert.equal(recoverSettingsButton.disabled, true, "successful recovery must pre
 assert.match(notice.textContent, /Previous settings archived/);
 console.log("PASS: failed settings loads retain the explicit safe-mode recovery flow");
 
-// app.js has no module syntax, so Node loads it as CommonJS and a re-import with
-// a new query string returns the cached instance. The recovery action reloads
-// both the configuration and the status in that live instance, so it is used
-// here to present each host process state to the page.
+// The recovery action reloads both the configuration and the status in the
+// live app.js instance, so use it here to present each host process state.
 async function reloadPage() {
   confirmSettingsRecovery.checked = true;
   confirmSettingsRecovery.onChange();

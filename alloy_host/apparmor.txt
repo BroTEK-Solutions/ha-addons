@@ -31,6 +31,9 @@ profile alloy_host flags=(attach_disconnected,mediate_deleted) {
   # In the host PID namespace an unrestricted rule would let this App
   # signal host processes. Supervision only ever signals its own tree.
   signal (send) set=(kill,term,int,hup,cont) peer=@{profile_name},
+  # Container runtime termination (unconfined on HAOS, labelled runc on Ubuntu).
+  signal (receive) set=(kill,term,int,hup,cont) peer=unconfined,
+  signal (receive) set=(kill,term,int,hup,cont) peer=runc,
   capability chown,
   capability kill,
   capability setgid,

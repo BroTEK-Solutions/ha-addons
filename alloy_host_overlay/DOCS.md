@@ -30,9 +30,10 @@ only while visibility is active and needs a Prometheus endpoint.
 The generated pipeline keeps cardinality bounded: one series group per
 executable name (`{{.Comm}}`), no per-thread series, no smaps-based memory, and
 a group disappears when its last process exits. Kernel threads are not counted.
-For many processes owned by the host or by other Apps, some per-process files
-(such as I/O counters) are not readable, so `namedprocess_scrape_partial_errors`
-is non-zero; CPU, memory and process counts are complete.
+For any process outside the App's own AppArmor profile (on the host or in other
+Apps), I/O counters and open file descriptor counts are not readable, so
+`namedprocess_scrape_partial_errors` is non-zero; CPU, memory and process counts
+are complete.
 
 ### The security trade-off
 

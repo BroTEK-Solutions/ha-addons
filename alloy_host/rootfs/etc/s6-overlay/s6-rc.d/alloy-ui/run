@@ -7,4 +7,6 @@ else
 fi
 UI_LOG_LEVEL="$(bashio::config 'ui_log_level')"
 export UI_LOG_LEVEL
+# Direct Go/XDG caches used when running /usr/bin/alloy validate into /tmp.
+export XDG_CACHE_HOME=/tmp/.cache
 exec /usr/bin/alloy-ui

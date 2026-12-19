@@ -30,9 +30,10 @@ only while visibility is active and needs a Prometheus endpoint.
 The generated pipeline keeps cardinality bounded: one series group per
 executable name (`{{.Comm}}`), no per-thread series, no smaps-based memory, and
 a group disappears when its last process exits. Kernel threads are not counted.
-For many processes owned by the host or by other Apps, some per-process files
-(such as I/O counters) are not readable, so `namedprocess_scrape_partial_errors`
-is non-zero; CPU, memory and process counts are complete.
+For any process outside the App's own AppArmor profile (on the host or in other
+Apps), I/O counters and open file descriptor counts are not readable, so
+`namedprocess_scrape_partial_errors` is non-zero; CPU, memory and process counts
+are complete.
 
 ### The security trade-off
 
@@ -375,7 +376,10 @@ UI > Alloy status**. The internal Alloy server listens only on loopback port
 **12346** for health checks and self-monitoring and is not exposed directly.
 The configuration control plane accepts only Supervisor ingress traffic, with no
 exceptions. Its separate health endpoint contains no configuration or restart
-capability. App health follows this recovery UI rather than Alloy readiness. If Alloy exits,
+capability. Its `/api/status` endpoint always includes `host_processes`
+(`{"variant":false,"active":false}` on the standard App, and `variant: true` on
+the host-processes variant with `active` reflecting whether protection mode is
+off). App health follows this recovery UI rather than Alloy readiness. If Alloy exits,
 S6 can restart it and the Web UI remains available; **Alloy status & component
 graph** reports an upstream error until Alloy is ready again.
 
