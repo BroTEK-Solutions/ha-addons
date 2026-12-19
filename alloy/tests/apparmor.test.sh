@@ -17,7 +17,8 @@ command -v apparmor_parser >/dev/null || {
     exit 1
 }
 sudo -n true
-docker info --format '{{json .SecurityOptions}}' | grep -q 'name=apparmor'
+security_options="$(docker info --format '{{json .SecurityOptions}}')"
+grep -q 'name=apparmor' <<<"${security_options}"
 docker image inspect "${IMAGE}" >/dev/null
 docker image inspect "${VARIANT_IMAGE}" >/dev/null
 uname -r
