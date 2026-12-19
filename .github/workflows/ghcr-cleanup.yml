@@ -51,6 +51,7 @@ jobs:
         app-grafana-sm-browser,amd64-app-grafana-sm-browser,\
         aarch64-app-grafana-sm-browser,app-alloy-host,\
         amd64-app-alloy-host,aarch64-app-alloy-host,app-hwmon-drivers,\
-        amd64-app-hwmon-drivers"
+        amd64-app-hwmon-drivers,app-smartctl-exporter,\
+        amd64-app-smartctl-exporter,aarch64-app-smartctl-exporter"
       # Scheduled runs prune for real; a manual dispatch defaults to dry-run.
       dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run || false }}

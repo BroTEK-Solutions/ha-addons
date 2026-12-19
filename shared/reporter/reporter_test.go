@@ -185,7 +185,7 @@ func TestDiscoveryTopicUsesTheComponentAndKey(t *testing.T) {
 }
 
 func TestSpecsAreDefinedForEveryPublishedApp(t *testing.T) {
-	for _, app := range []string{"alloy", "grafana_pdc", "grafana_sm", "grafana_sm_browser"} {
+	for _, app := range []string{"alloy", "grafana_pdc", "grafana_sm", "grafana_sm_browser", "smartctl_exporter"} {
 		entities, err := specsFor(app)
 		if err != nil {
 			t.Fatalf("%s: %v", app, err)

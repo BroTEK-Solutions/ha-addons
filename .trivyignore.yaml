@@ -7,9 +7,12 @@ misconfigurations:
       - grafana_sm/Dockerfile
       - grafana_sm_browser/Dockerfile
       - hwmon_drivers/Dockerfile
+      - smartctl_exporter/Dockerfile
     statement: >-
       Home Assistant Apps start as root for bootstrap or to read Supervisor-owned
       options. Grafana PDC drops to UID/GID 30000 before exec; both Synthetic
       Monitoring launchers drop to UID/GID 12345 before exec; both Alloy Apps
       still need their existing host journal access. Hardware Sensor Drivers loads
-      kernel modules, which needs root and CAP_SYS_MODULE.
+      kernel modules, which needs root and CAP_SYS_MODULE. S.M.A.R.T. Disk Health
+      Exporter issues NVMe and ATA/SCSI ioctls on user-selected devices, which
+      needs root with CAP_SYS_ADMIN and CAP_SYS_RAWIO under AppArmor confinement.

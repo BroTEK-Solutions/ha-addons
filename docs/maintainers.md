@@ -4,8 +4,8 @@ Reference for maintainers and their coding agents. Contributors do not need it.
 
 ## `unit:` labels
 
-Every issue carries a `unit:` label naming the work unit it belongs to. Five published Apps come from
-four independent units, so the unit is not derivable from the title and the queue is otherwise
+Every issue carries a `unit:` label naming the work unit it belongs to. Seven published Apps come from
+five independent units, so the unit is not derivable from the title and the queue is otherwise
 unfilterable.
 
 | Label | Covers |
@@ -14,6 +14,7 @@ unfilterable.
 | `unit:grafana-pdc` | `grafana_pdc/` |
 | `unit:hwmon-drivers` | `hwmon_drivers/` and `scripts/refresh_hwmon_kernels.py` |
 | `unit:sm-shared` | `synthetic_monitoring_shared/` and both generated variants |
+| `unit:smartctl-exporter` | `smartctl_exporter/` |
 | `unit:repo` | CI, `renovate.json`, `.yamllint`, `trivy.yaml`, `tests/`, `scripts/`, the tracker |
 
 There is deliberately no `unit:grafana-sm` or `unit:grafana-sm-browser`: the variants are generated
