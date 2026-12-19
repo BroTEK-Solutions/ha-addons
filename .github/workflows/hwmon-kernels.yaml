@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
-      id-token: write # Required for the OIDC token the broker exchanges.
+      id-token: write # Required for GitHub App workload federation OIDC token exchange.
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,17 +61,17 @@ jobs:
             git diff --stat -- hwmon_drivers/kernels.json
           fi
 
-      # The pull request is opened with a broker token, not GITHUB_TOKEN, so the
-      # required checks run on it. Same permission set as release-please:
-      # contents and pull requests on this repository alone.
-      - name: Mint a scoped token
-        id: bao
+      # The pull request is opened with a short-lived GitHub App token minted via
+      # workload federation OIDC, not GITHUB_TOKEN, so the required checks run on
+      # it. Scoped to contents and pull requests on this repository alone.
+      - name: Mint a scoped App token
+        id: app-token
         if: steps.diff.outputs.changed == 'true'
-        uses: rknightion/.github/.github/actions/broker-token@328084f2c0f92919a1fb4216dd2423fe2cf05842 # v1.52.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          permission-set: release-please-ha-addons
-          tailscale-client-id: ${{ secrets.TS_WIF_CLIENT_ID }}
-          tailscale-audience: ${{ secrets.TS_WIF_AUDIENCE }}
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          permission-contents: write
+          permission-pull-requests: write
 
       # Plain git and gh rather than a pull-request action: this repository only
       # runs allowlisted actions. The bot branch is force-pushed each time; it
@@ -80,7 +80,7 @@ jobs:
       - name: Open or update the pull request and turn on auto-merge
         if: steps.diff.outputs.changed == 'true'
         env:
-          GH_TOKEN: ${{ steps.bao.outputs.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           BRANCH: chore/hwmon-kernels-refresh
           TITLE: "fix(hwmon_drivers): build for the Home Assistant OS releases now published"
         run: |

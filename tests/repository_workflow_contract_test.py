@@ -455,22 +455,35 @@ def main() -> None:
         ):
             fail(f"{app} version must use the formatting-preserving release annotation")
 
-    release_steps = yaml.safe_load(release_workflow)["jobs"]["release"]["steps"]
-    for action in (
-        "googleapis/release-please-action",
-        "rknightion/.github/.github/actions/broker-token",
+    hwmon_workflow = (ROOT / ".github/workflows/hwmon-kernels.yaml").read_text()
+    release_config_yaml = yaml.safe_load(release_workflow)
+    hwmon_config_yaml = yaml.safe_load(hwmon_workflow)
+    release_steps = release_config_yaml["jobs"]["release"]["steps"]
+    pinned_action(release_steps, "googleapis/release-please-action", "release")
+    for wf_label, job_cfg in (
+        ("release", release_config_yaml["jobs"]["release"]),
+        ("hwmon-kernels", hwmon_config_yaml["jobs"]["refresh"]),
     ):
-        pinned_action(release_steps, action, "release")
+        app_step = pinned_action(job_cfg["steps"], "actions/create-github-app-token", wf_label)
+        app_with = app_step.get("with") or {}
+        if app_with.get("client-id") != "${{ vars.RELEASE_APP_CLIENT_ID }}":
+            fail(f"{wf_label} must identify the release App via vars.RELEASE_APP_CLIENT_ID")
+        if "private-key" in app_with:
+            fail(f"{wf_label} must authenticate via OIDC workload federation, not private-key")
+        if (
+            app_with.get("permission-contents") != "write"
+            or app_with.get("permission-pull-requests") != "write"
+        ):
+            fail(f"{wf_label} must explicitly scope App token to contents and pull-requests write")
+        if (job_cfg.get("permissions") or {}).get("id-token") != "write":
+            fail(f"{wf_label} must grant id-token: write for GitHub App OIDC exchange")
+    if (release_config_yaml["jobs"]["release"].get("permissions") or {}) != {"id-token": "write"}:
+        fail("release job must grant only id-token: write on GITHUB_TOKEN")
     for required in (
         "workflow_call:",
-        "token: ${{ steps.bao.outputs.token }}",
-        "permission-set: release-please-ha-addons",
-        "id-token: write",
+        "token: ${{ steps.app-token.outputs.token }}",
         "config-file: release-please-config.json",
         "manifest-file: .release-please-manifest.json",
-        "contents: write",
-        "issues: write",
-        "pull-requests: write",
     ):
         if required not in release_workflow:
             fail(f"release workflow is missing required contract: {required}")
@@ -711,22 +724,29 @@ def main() -> None:
         "app: ${{ matrix.app.app }}",
         "publish: ${{ matrix.app.publish }}",
         "uses: ./.github/workflows/release.yaml",
-        "issues: write",
-        "TS_WIF_CLIENT_ID: ${{ secrets.TS_WIF_CLIENT_ID }}",
-        "TS_WIF_AUDIENCE: ${{ secrets.TS_WIF_AUDIENCE }}",
     ):
         if required not in caller:
             fail(f"builder is missing immutable-release contract: {required}")
-    if "secrets: inherit" in caller:
-        fail("the release workflow must receive only the identifiers it needs")
-    # The release credential is minted per run from the OpenBao broker on camden
-    # and scoped to this repository alone. RELEASE_PLEASE_TOKEN was revoked
-    # estate-wide and is unrecoverable, so a workflow reaching for it again does
-    # not fail loudly - release-please receives an empty token and the run dies
-    # somewhere less obvious. Pin its absence instead.
-    for workflow_text, label in ((caller, "builder"), (release_workflow, "release")):
-        if "RELEASE_PLEASE_TOKEN" in workflow_text:
-            fail(f"{label} workflow must mint a broker token, not read RELEASE_PLEASE_TOKEN")
+    if "secrets: inherit" in caller or "secrets" in jobs["release"]:
+        fail("the release workflow uses GitHub App OIDC and must receive no secrets")
+    if (jobs["release"].get("permissions") or {}) != {"id-token": "write"}:
+        fail("builder release caller must pass only id-token: write")
+    # The release credential is minted per run via GitHub App workload federation
+    # OIDC and scoped to this repository alone. Neither a static PAT nor the
+    # retired Tailscale/OpenBao broker path may creep back in.
+    for workflow_text, label in (
+        (caller, "builder"),
+        (release_workflow, "release"),
+        (hwmon_workflow, "hwmon-kernels"),
+    ):
+        for forbidden in (
+            "RELEASE_PLEASE_TOKEN",
+            "TS_WIF_CLIENT_ID",
+            "TS_WIF_AUDIENCE",
+            "broker-token",
+        ):
+            if forbidden in workflow_text:
+                fail(f"{label} workflow must use GitHub App OIDC, not {forbidden}")
     if "EVENT_NAME: ${{ github.event_name }}" not in caller:
         fail("changed-App selection must receive the triggering event name")
     if '"$EVENT_NAME" == "workflow_dispatch"' not in caller:
