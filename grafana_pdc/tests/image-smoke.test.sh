@@ -94,7 +94,7 @@ if docker exec "$CONTAINER" grep -qF SMOKE_TEST_TOKEN_NOT_REAL /data/ssh/smoke-a
     echo "FAIL: signing token appeared in PDC argv" >&2
     exit 1
 fi
-if docker logs "$CONTAINER" 2>&1 | grep -qF SMOKE_TEST_TOKEN_NOT_REAL; then
+if log="$(docker logs "$CONTAINER" 2>&1)" && grep -qF SMOKE_TEST_TOKEN_NOT_REAL <<<"$log"; then
     echo "FAIL: signing token appeared in App logs" >&2
     exit 1
 fi
