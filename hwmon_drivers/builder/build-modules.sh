@@ -83,9 +83,11 @@ for ((i = 0; i < count; i++)); do
 
     cp "$work/upstream.config" .config
     # Only the drivers themselves; the build selects their dependencies.
-    sed -n '/^# Selected by/q; /^[A-Z]/p' "$drivers" | while read -r symbol; do
+    driver_symbols="$(python3 "$helpers/check-config.py" --drivers "$drivers")"
+    while read -r symbol; do
+        [[ -n "$symbol" ]] || continue
         scripts/config --module "$symbol"
-    done
+    done <<<"$driver_symbols"
     make "${make_args[@]}" olddefconfig
 
     python3 "$helpers/check-config.py" "$work/upstream.config" .config "$drivers" ||
@@ -104,6 +106,7 @@ for ((i = 0; i < count; i++)); do
     # Only modules this build enabled: the stock kernel already has the rest.
     diff <(sort "$work/upstream.config") <(sort .config) | sed -n 's/^> CONFIG_\([A-Z0-9_]*\)=m$/\1/p' >"$work/new-symbols" || true
     python3 "$helpers/module-symbols.py" drivers/base/regmap drivers/thermal/intel drivers/hwmon >"$work/module-symbols"
+    : >"$work/built-symbols"
     while read -r ko; do
         name="$(basename "$ko" .ko)"
         symbol="$(awk -v m="$name" '$1 == m { print $2; exit }' "$work/module-symbols")"
