@@ -112,6 +112,14 @@ jobs:
         with:
           path: "./hwmon_drivers"
 
+      - name: Lint S.M.A.R.T. Disk Health Exporter App metadata
+        id: lint_smartctl
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: frenck/action-addon-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
+        with:
+          path: "./smartctl_exporter"
+
       # continue-on-error above lets every App report diagnostics; use outcome
       # here because conclusion is rewritten to success for a tolerated failure.
       - name: Check all App lint results
@@ -124,11 +132,12 @@ jobs:
           SM_RESULT: ${{ steps.lint_sm.outcome }}
           SM_BROWSER_RESULT: ${{ steps.lint_sm_browser.outcome }}
           HWMON_RESULT: ${{ steps.lint_hwmon.outcome }}
+          SMARTCTL_RESULT: ${{ steps.lint_smartctl.outcome }}
         run: |
           failed=0
           for result in "alloy:$ALLOY_RESULT" "alloy_host:$ALLOY_HOST_RESULT" "grafana_pdc:$PDC_RESULT" \
             "grafana_sm:$SM_RESULT" "grafana_sm_browser:$SM_BROWSER_RESULT" \
-            "hwmon_drivers:$HWMON_RESULT"; do
+            "hwmon_drivers:$HWMON_RESULT" "smartctl_exporter:$SMARTCTL_RESULT"; do
             app=${result%%:*}
             outcome=${result#*:}
             if [[ "$outcome" != success ]]; then
@@ -320,6 +329,38 @@ jobs:
       - name: Boot the image under its AppArmor profile
         run: just test-hwmon-apparmor </dev/null
 
+  smartctl-test:
+    name: S.M.A.R.T. Disk Health Exporter tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up just
+        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          just-version: '1.59.0'
+
+      - name: Expose the Actions cache service to BuildKit
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
+
+      - name: Set up a cache-capable Docker builder
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build and smoke-test the complete image
+        run: just test-smartctl-image </dev/null
+
+      - name: Install AppArmor test prerequisites
+        run: just setup-apparmor-tests </dev/null
+
+      - name: Boot the image under its AppArmor profile
+        run: just test-smartctl-apparmor </dev/null
+
   init:
     name: Find changed Apps
     runs-on: ubuntu-latest
@@ -419,7 +460,7 @@ jobs:
 
   build-app:
     name: Build ${{ matrix.app.app }}
-    needs: [init, quality, pdc-test, alloy-generator-test, alloy-init-test, synthetic-monitoring-test, hwmon-test]
+    needs: [init, quality, pdc-test, alloy-generator-test, alloy-init-test, synthetic-monitoring-test, hwmon-test, smartctl-test]
     if: needs.init.outputs.changed == 'true'
     permissions:
       contents: read
@@ -500,6 +541,7 @@ jobs:
       - alloy-init-test
       - synthetic-monitoring-test
       - hwmon-test
+      - smartctl-test
       - build-app
       - security
       - privacy-sweep

@@ -1,0 +1,27 @@
+name: S.M.A.R.T. Disk Health Exporter
+version: 0.1.0
+slug: smartctl_exporter
+description: >-
+  Export S.M.A.R.T. disk health metrics to Prometheus for the storage devices
+  you pick.
+url: https://github.com/BroTEK-Solutions/ha-addons/tree/main/smartctl_exporter
+image: ghcr.io/brotek-solutions/app-smartctl-exporter
+arch:
+  - aarch64
+  - amd64
+startup: services
+init: false
+services:
+  - mqtt:want
+privileged:
+  - SYS_ADMIN
+  - SYS_RAWIO
+ports:
+  9633/tcp: null
+options:
+  devices: []
+  mqtt_enabled: true
+schema:
+  devices:
+    - device
+  mqtt_enabled: bool

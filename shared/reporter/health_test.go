@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -74,5 +76,118 @@ func TestDiscoveryReadableModelPreservesIdentity(t *testing.T) {
 	}
 	if payload.UniqueID != "brotek_repository_alloy_ready" || len(payload.Device.Identifiers) != 1 || payload.Device.Identifiers[0] != "brotek_repository_alloy" {
 		t.Errorf("existing registry identity changed: %+v", payload)
+	}
+}
+
+// Verify smartctl_exporter's active, fault and intentional-idle states.
+// Intentional idle (no disks picked) must not raise a problem fault; an active
+// or missing mode file with no responding exporter must raise a fault.
+func TestSmartctlExporterHealthAndIdle(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		mode        string
+		writeMode   bool
+		serve       bool
+		status      int
+		body        string
+		wantRunning string
+		wantHealthy string
+		wantVersion any
+	}{
+		{
+			name:        "active healthy",
+			mode:        "active\n",
+			writeMode:   true,
+			serve:       true,
+			status:      http.StatusOK,
+			body:        `smartctl_exporter_build_info{version="0.15.0"} 1` + "\n",
+			wantRunning: "ON",
+			wantHealthy: "OFF",
+			wantVersion: "0.15.0",
+		},
+		{
+			name:        "active exporter fault",
+			mode:        "active\n",
+			writeMode:   true,
+			serve:       true,
+			status:      http.StatusServiceUnavailable,
+			wantRunning: "OFF",
+			wantHealthy: "ON",
+			wantVersion: nil,
+		},
+		{
+			name:        "intentional idle without exporter",
+			mode:        "idle\n",
+			writeMode:   true,
+			serve:       false,
+			wantRunning: "OFF",
+			wantHealthy: "OFF",
+			wantVersion: nil,
+		},
+		{
+			name:        "missing mode file without exporter is a fault",
+			writeMode:   false,
+			serve:       false,
+			wantRunning: "OFF",
+			wantHealthy: "ON",
+			wantVersion: nil,
+		},
+		{
+			name:        "active mode without exporter is a fault",
+			mode:        "active\n",
+			writeMode:   true,
+			serve:       false,
+			wantRunning: "OFF",
+			wantHealthy: "ON",
+			wantVersion: nil,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			modePath := filepath.Join(t.TempDir(), "mode")
+			if tc.writeMode {
+				if err := os.WriteFile(modePath, []byte(tc.mode), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("REPORTER_SMARTCTL_MODE_FILE", modePath)
+
+			entities, err := specsFor("smartctl_exporter")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var client *http.Client
+			var metricsURL string
+			if tc.serve {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(tc.status)
+					_, _ = w.Write([]byte(tc.body))
+				}))
+				defer server.Close()
+				client = server.Client()
+				metricsURL = server.URL + "/metrics"
+			} else {
+				// Start and immediately close a listener so the port refuses connections reliably.
+				closed := httptest.NewServer(http.NewServeMux())
+				metricsURL = closed.URL + "/metrics"
+				client = closed.Client()
+				closed.Close()
+			}
+
+			for i := range entities {
+				entities[i].Probe.URL = metricsURL
+			}
+
+			values := newCollector(client).Collect(context.Background(), entities)
+			if values["running"] != tc.wantRunning {
+				t.Errorf("running = %v, want %s", values["running"], tc.wantRunning)
+			}
+			if values["healthy"] != tc.wantHealthy {
+				t.Errorf("healthy (problem) = %v, want %s", values["healthy"], tc.wantHealthy)
+			}
+			if values["version"] != tc.wantVersion {
+				t.Errorf("version = %v, want %v", values["version"], tc.wantVersion)
+			}
+		})
 	}
 }

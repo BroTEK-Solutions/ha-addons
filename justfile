@@ -1,9 +1,9 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # Go modules this repository OWNS. Everything under alloy/reporter,
-# grafana_pdc/reporter, grafana_sm/ and grafana_sm_browser/ is a generated copy
-# written by scripts/sync_shared_lib.py or
-# scripts/sync_synthetic_monitoring_variants.py; formatting or linting those
+# grafana_pdc/reporter, smartctl_exporter/reporter, grafana_sm/ and
+# grafana_sm_browser/ is a generated copy written by scripts/sync_shared_lib.py
+# or scripts/sync_synthetic_monitoring_variants.py; formatting or linting those
 # reports every finding twice and is reverted by the next `just gen`.
 go_source_modules := "alloy/ui grafana_pdc/ui shared/reporter synthetic_monitoring_shared/launcher synthetic_monitoring_shared/ui"
 
@@ -105,7 +105,17 @@ lint:
         hwmon_drivers/builder/build-modules.sh \
         hwmon_drivers/tests/loader.test.sh \
         hwmon_drivers/tests/image-smoke.test.sh \
-        hwmon_drivers/tests/apparmor.test.sh
+        hwmon_drivers/tests/apparmor.test.sh \
+        smartctl_exporter/rootfs/usr/share/smartctl-exporter/options.sh \
+        smartctl_exporter/rootfs/usr/bin/smartctl-exporter-healthcheck \
+        smartctl_exporter/rootfs/etc/s6-overlay/s6-rc.d/init-smartctl-exporter/run \
+        smartctl_exporter/rootfs/etc/s6-overlay/s6-rc.d/smartctl-exporter/run \
+        smartctl_exporter/rootfs/etc/s6-overlay/s6-rc.d/smartctl-exporter/finish \
+        smartctl_exporter/rootfs/etc/s6-overlay/s6-rc.d/smartctl-exporter-reporter/run \
+        smartctl_exporter/rootfs/etc/s6-overlay/s6-rc.d/smartctl-exporter-reporter/finish \
+        smartctl_exporter/tests/service.test.sh \
+        smartctl_exporter/tests/image-smoke.test.sh \
+        smartctl_exporter/tests/apparmor.test.sh
 
 # Type-check project-owned Python.
 [group('check')]
@@ -135,7 +145,7 @@ gen-check:
 
 # Run every test that needs only the language toolchain.
 [group('check')]
-test: test-repo test-pdc test-alloy test-sm test-hwmon
+test: test-repo test-pdc test-alloy test-sm test-hwmon test-smartctl
 
 # Every leg is timed because this recipe measures ~3s locally and ~21s in CI,
 # and the recipe is one workflow step so GitHub reports no breakdown inside it.
@@ -286,6 +296,27 @@ test-hwmon-image:
 test-hwmon-apparmor:
     bash hwmon_drivers/tests/apparmor.test.sh local/ha-hwmon-drivers:smoke
 
+# Run the S.M.A.R.T. exporter's schema, image-contract, and service unit tests.
+[group('check')]
+[no-exit-message]
+test-smartctl:
+    uv run --locked python smartctl_exporter/tests/config-schema.test.py
+    uv run --locked python smartctl_exporter/tests/image-contract.test.py
+    bash smartctl_exporter/tests/service.test.sh
+
+# Build and smoke-test the S.M.A.R.T. exporter complete image in idle and active modes.
+[group('check')]
+[no-exit-message]
+test-smartctl-image:
+    just image smartctl_exporter local/ha-smartctl-exporter:smoke
+    bash smartctl_exporter/tests/image-smoke.test.sh local/ha-smartctl-exporter:smoke
+
+# Boot the S.M.A.R.T. exporter image under its shipped profile on a Linux AppArmor host.
+[group('check')]
+[no-exit-message]
+test-smartctl-apparmor:
+    bash smartctl_exporter/tests/apparmor.test.sh local/ha-smartctl-exporter:smoke
+
 # Re-pin hwmon_drivers/kernels.json to the HAOS releases Home Assistant publishes.
 [group('gen')]
 hwmon-kernels:
@@ -301,10 +332,10 @@ hwmon-kernels-check:
 [group('check')]
 check: fmt-check lint typecheck vet gen-check test
 
-# Docker daemon required by test-pdc-image, test-alloy-image, test-alloy-init, test-sm-image and test-hwmon-image.
+# Docker daemon required by test-pdc-image, test-alloy-image, test-alloy-init, test-sm-image, test-hwmon-image and test-smartctl-image.
 # Run the CI-equivalent gate (Linux with AppArmor and passwordless sudo required).
 [group('check')]
-ci: check test-pdc-image test-pdc-apparmor test-alloy-image test-alloy-apparmor test-alloy-init test-sm-image test-hwmon-image test-hwmon-apparmor
+ci: check test-pdc-image test-pdc-apparmor test-alloy-image test-alloy-apparmor test-alloy-init test-sm-image test-hwmon-image test-hwmon-apparmor test-smartctl-image test-smartctl-apparmor
 
 # GitHub issues and the BroTEK-Solutions Project; maintainers only (needs the tracker tools and credentials)
 [group('tracker')]

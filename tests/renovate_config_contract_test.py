@@ -82,6 +82,7 @@ def main() -> None:
         "grafana/alloy",
         "grafana/pdc-agent",
         "grafana/synthetic-monitoring-agent",
+        "quay.io/prometheuscommunity/smartctl-exporter",
         "ghcr.io/home-assistant/base",
         "ghcr.io/home-assistant/base-debian",
     }
@@ -124,6 +125,7 @@ GENERATED_MODULES = (
     "grafana_sm_browser/reporter",
     "grafana_sm_browser/launcher",
     "grafana_sm_browser/ui",
+    "smartctl_exporter/reporter",
 )
 SOURCE_MODULES = (
     "shared/reporter",

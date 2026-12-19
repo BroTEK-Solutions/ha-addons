@@ -24,7 +24,14 @@ from pathlib import Path
 import yaml
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-APPS = ("alloy", "grafana_pdc", "grafana_sm", "grafana_sm_browser", "hwmon_drivers")
+APPS = (
+    "alloy",
+    "grafana_pdc",
+    "grafana_sm",
+    "grafana_sm_browser",
+    "hwmon_drivers",
+    "smartctl_exporter",
+)
 SUPPORTED_ARCHITECTURES = {"aarch64", "amd64"}
 # Apps that cannot exist on every architecture, with the one they support. The
 # hardware sensor drivers are kernel modules for Home Assistant OS's x86-64
