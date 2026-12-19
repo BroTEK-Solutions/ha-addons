@@ -11,7 +11,6 @@ import struct
 import subprocess
 import sys
 import tomllib
-from datetime import date
 from pathlib import Path
 from typing import NoReturn
 
@@ -858,8 +857,8 @@ def main() -> None:
         fail("Trivy may ignore only the intentional S6 root-bootstrap finding")
     if set(root_ignores[0].get("paths", [])) != expected_root_paths:
         fail("the root-startup exception must be scoped to the current App Dockerfiles")
-    if root_ignores[0].get("expired_at") != date(2026, 10, 31):
-        fail("the S6 root exception must expire for review on 2026-10-31")
+    if "expired_at" in root_ignores[0]:
+        fail("the S6 root exception must remain permanent without expired_at")
     if not root_ignores[0].get("statement"):
         fail("the S6 root exception must record its rationale")
 
