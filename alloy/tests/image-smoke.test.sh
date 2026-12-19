@@ -195,6 +195,10 @@ if [ -n "${APPARMOR_PROFILE}" ]; then
         echo "FAIL: init is not running under the expected enforcing profile: ${actual_profile}" >&2
         exit 1
     fi
+    if sudo -n dmesg | grep -F "${APPARMOR_PROFILE}" | grep -F 'apparmor="DENIED"'; then
+        echo "FAIL: unexpected AppArmor denial during startup" >&2
+        exit 1
+    fi
     # Paired controls distinguish policy denial from an unwritable filesystem
     # or a broken probe. Both containers run as root with the same image.
     docker run --rm --entrypoint sh --security-opt apparmor=unconfined "${IMAGE}" \

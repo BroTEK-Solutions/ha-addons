@@ -181,6 +181,7 @@ test-repo:
     step 'shared validator library' bash tests/shared_validate_lib_test.sh
     step 'go test shared/reporter' bash -c '(cd shared/reporter && go test ./...)'
     step 'app_metadata_contract' uv run --locked python tests/app_metadata_contract_test.py
+    step 'alloy_variant_sync' uv run --locked python tests/alloy_variant_sync_test.py
     step 'app_contract' uv run --locked python tests/app_contract_test.py
     step 'app_version_changed' uv run --locked python tests/app_version_changed_test.py
     step 'refresh_hwmon_kernels' uv run --locked python tests/refresh_hwmon_kernels_test.py

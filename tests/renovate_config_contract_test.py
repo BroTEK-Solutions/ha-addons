@@ -107,8 +107,38 @@ def main() -> None:
 
     if any(rule.get("automerge") is False for rule in rules):
         fail("package rules must not bypass green-CI automerge")
+    if any(rule.get("rangeStrategy") == "bump" for rule in rules):
+        fail("Renovate must not bump minimum Go directives in go.mod files")
 
+    check_alloy_ui_gomod_sync()
     check_ignore_paths(config.get("ignorePaths", []))
+
+
+def check_alloy_ui_gomod_sync() -> None:
+    """Ensure alloy/ui/go.mod cannot receive a standalone Renovate PR.
+
+    alloy_host/ui/** is ignored in renovate.json so Renovate does not touch
+    generated variant files. Renovate only updates go.mod files for require,
+    replace or toolchain directives (not the minimum `go` directive unless
+    rangeStrategy=bump is configured), so keeping alloy/ui/go.mod stdlib-only
+    ensures Renovate cannot edit alloy/ui/go.mod without alloy_host/ui/go.mod.
+    """
+    standard_lines = [
+        line.strip()
+        for line in (ROOT / "alloy/ui/go.mod").read_text().splitlines()
+        if line.strip() and not line.strip().startswith("//")
+    ]
+    if (
+        len(standard_lines) != 2
+        or not standard_lines[0].startswith("module ")
+        or not standard_lines[1].startswith("go ")
+    ):
+        fail(
+            "alloy/ui/go.mod has dependencies or extra directives; manage and group "
+            "alloy_host/ui/go.mod in Renovate so updates cannot drift from alloy_host/"
+        )
+    if (ROOT / "alloy/ui/go.mod").read_bytes() != (ROOT / "alloy_host/ui/go.mod").read_bytes():
+        fail("alloy/ui/go.mod and alloy_host/ui/go.mod must match")
 
 
 # The generated App copies must be ignored, because the synchronizers rewrite
@@ -118,6 +148,8 @@ def main() -> None:
 # CVE that is never proposed.
 GENERATED_MODULES = (
     "alloy/reporter",
+    "alloy_host/reporter",
+    "alloy_host/ui",
     "grafana_pdc/reporter",
     "grafana_sm/reporter",
     "grafana_sm/launcher",

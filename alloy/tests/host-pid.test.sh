@@ -122,21 +122,12 @@ check_confinement() {
     [ "${label}" = "${APPARMOR_PROFILE} (enforce)" ] || fail "Alloy runs under '${label}', not the enforcing test profile"
 }
 
-# The shipped profile accepts signals only from unconfined senders (the base
-# abstraction's rule), which is what Home Assistant OS's runtime is. Where runc
-# carries its own AppArmor label, as on current Ubuntu, `docker stop` cannot
-# deliver SIGTERM to a confined container, so send it from an unconfined process.
+# Home Assistant OS runs containerd/runc unconfined, while Ubuntu 26.04 applies
+# the `runc` AppArmor profile to container termination signals. The shipped
+# profile permits both peers, so real `docker stop` delivers SIGTERM under
+# confinement on Ubuntu as well as on HAOS.
 stop_app() {
-    if [ -n "${APPARMOR_PROFILE}" ]; then
-        local pid
-        pid="$(docker inspect --format '{{.State.Pid}}' "${CONTAINER}")"
-        # Pid 0 means the container already exited; `kill 0` would hit this test.
-        [ "${pid}" -gt 1 ] || fail "the App exited before it was stopped"
-        sudo -n kill -TERM "${pid}"
-        timeout 20 docker wait "${CONTAINER}" >/dev/null || fail "the App did not exit within 20s of SIGTERM"
-    else
-        docker stop -t 20 "${CONTAINER}" >/dev/null
-    fi
+    docker stop -t 20 "${CONTAINER}" >/dev/null
 }
 
 process_metrics() {
@@ -175,6 +166,9 @@ grep -qF '"host_processes":{"variant":true,"active":true}' <<<"${status}" \
 echo "PASS: the exporter reports a process outside the container ($(grep -c '^namedprocess_namegroup_num_procs' <<<"${metrics}") groups)"
 
 if [ -n "${APPARMOR_PROFILE}" ]; then
+    if sudo -n dmesg | grep -F "${APPARMOR_PROFILE}" | grep -F '/root/.cache'; then
+        fail "the confined variant hit a /root/.cache AppArmor denial during startup"
+    fi
     # The App reads host processes; it must not be able to signal them. The
     # shell builtin, because the image has no standalone kill binary. A denial
     # must be the policy's, not a missing process.
@@ -210,7 +204,16 @@ stop_started=${SECONDS}
 stop_app
 stop_seconds=$((SECONDS - stop_started))
 exit_code="$(docker inspect --format '{{.State.ExitCode}}' "${CONTAINER}")"
-docker logs "${CONTAINER}" >"${tmp}/stop.log" 2>&1
+# Poll briefly so Docker log flush lag after `docker stop` cannot flake the check.
+for _ in {1..10}; do
+    docker logs "${CONTAINER}" >"${tmp}/stop.log" 2>&1 || true
+    if grep -qF '[alloy-init] Stopping services.' "${tmp}/stop.log" \
+        && grep -qF 'service alloy successfully stopped' "${tmp}/stop.log" \
+        && grep -qF 'Alloy stopped.' "${tmp}/stop.log"; then
+        break
+    fi
+    sleep 1
+done
 [ "${exit_code}" = 0 ] || fail "SIGTERM left exit code ${exit_code}"
 [ "${stop_seconds}" -lt 20 ] || fail "shutdown took ${stop_seconds}s and was killed at the stop timeout"
 grep -qF '[alloy-init] Stopping services.' "${tmp}/stop.log" || fail "the entrypoint did not handle SIGTERM"

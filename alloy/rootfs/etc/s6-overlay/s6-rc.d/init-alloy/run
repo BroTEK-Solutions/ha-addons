@@ -414,6 +414,7 @@ if [ "${OPERATION_MODE}" != fleet ] && [ -z "${PROMETHEUS_URL}" ]; then
     if [ "${PROCESS_METRICS}" = true ] && [ "${HOST_PROCESSES_ACTIVE}" = true ]; then
         bashio::log.fatal "process_metrics is enabled but prometheus_url is empty."
         bashio::log.fatal "Set prometheus_url, or turn host process metrics off."
+        bashio::log.fatal "Turn safe_mode on in the App Configuration tab and restart to reach the Web UI settings."
         bashio::exit.nok
     fi
 elif [ "${OPERATION_MODE}" != fleet ] && [ "${HOST_METRICS}" != "true" ] \
