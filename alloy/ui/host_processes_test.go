@@ -13,14 +13,15 @@ import (
 
 func TestStatusAPIReportsHostProcessVisibility(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		variant string
-		hostPID string
-		want    hostProcessStatus
+		name     string
+		variant  string
+		hostPID  string
+		want     hostProcessStatus
+		wantJSON string
 	}{
-		{"standard App", "", "", hostProcessStatus{}},
-		{"variant under protection mode", "true", "", hostProcessStatus{Variant: true}},
-		{"variant with protection mode off", "true", "true", hostProcessStatus{Variant: true, Active: true}},
+		{"standard App", "", "", hostProcessStatus{}, `"host_processes":{"variant":false,"active":false}`},
+		{"variant under protection mode", "true", "", hostProcessStatus{Variant: true}, `"host_processes":{"variant":true,"active":false}`},
+		{"variant with protection mode off", "true", "true", hostProcessStatus{Variant: true, Active: true}, `"host_processes":{"variant":true,"active":true}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("ALLOY_HOST_PROCESSES_VARIANT", tc.variant)
@@ -31,8 +32,12 @@ func TestStatusAPIReportsHostProcessVisibility(t *testing.T) {
 			}
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/status", nil))
+			body := response.Body.String()
+			if !strings.Contains(body, tc.wantJSON) {
+				t.Fatalf("GET /api/status = %s, want substring %s", body, tc.wantJSON)
+			}
 			var status statusResponse
-			if err := json.Unmarshal(response.Body.Bytes(), &status); err != nil {
+			if err := json.Unmarshal([]byte(body), &status); err != nil {
 				t.Fatal(err)
 			}
 			if status.HostProcesses != tc.want {

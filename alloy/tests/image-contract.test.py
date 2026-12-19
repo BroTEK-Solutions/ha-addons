@@ -21,6 +21,7 @@ run_fallback = re.search(
     alloy_run,
 )
 ui_run = ROOT / "rootfs/etc/s6-overlay/s6-rc.d/alloy-ui/run"
+ui_run_text = ui_run.read_text() if ui_run.is_file() else ""
 ui_type = ROOT / "rootfs/etc/s6-overlay/s6-rc.d/alloy-ui/type"
 ui_dependency = ROOT / "rootfs/etc/s6-overlay/s6-rc.d/alloy-ui/dependencies.d/alloy"
 ui_manifest = ROOT / "rootfs/etc/s6-overlay/user-bundles.d/user/contents.d/alloy-ui"
@@ -45,6 +46,10 @@ checks = {
     in alloy_run,
     "Alloy debug listener is loopback-only behind ingress": "--server.http.listen-addr=127.0.0.1:12345"
     in alloy_run,
+    "Alloy redirects home and XDG cache away from /root/.cache": "export HOME=/tmp" in alloy_run
+    and "export XDG_CACHE_HOME=/tmp/.cache" in alloy_run
+    and "export HOME=/tmp" in ui_run_text
+    and "export XDG_CACHE_HOME=/tmp/.cache" in ui_run_text,
     # One source of truth for --stability.level: the Native App option, so it
     # covers Fleet pipelines and the manual override, and stays reachable when a
     # raised-stability configuration stops Alloy from starting.
@@ -149,9 +154,16 @@ checks.update(
         # In the host PID namespace an unrestricted send rule reaches host
         # processes. Every signal the App needs goes to its own processes.
         "the variant may signal only its own processes": [
-            rule for rule in variant_apparmor_rules if rule.startswith("signal")
+            rule for rule in variant_apparmor_rules if rule.startswith("signal (send)")
         ]
         == ["signal (send) set=(kill,term,int,hup,cont) peer=@{profile_name},"],
+        "the variant receives termination signals only from runtime peers": [
+            rule for rule in variant_apparmor_rules if rule.startswith("signal (receive)")
+        ]
+        == [
+            "signal (receive) set=(kill,term,int,hup,cont) peer=unconfined,",
+            "signal (receive) set=(kill,term,int,hup,cont) peer=runc,",
+        ],
         # Without a ptrace rule AppArmor keeps other Apps' /proc/<pid>/environ (and
         # their Supervisor tokens) unreadable from the host PID namespace.
         "the variant grants no ptrace": not any(

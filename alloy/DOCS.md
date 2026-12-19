@@ -312,7 +312,10 @@ UI > Alloy status**. The internal Alloy server listens only on loopback port
 **12345** for health checks and self-monitoring and is not exposed directly.
 The configuration control plane accepts only Supervisor ingress traffic, with no
 exceptions. Its separate health endpoint contains no configuration or restart
-capability. App health follows this recovery UI rather than Alloy readiness. If Alloy exits,
+capability. Its `/api/status` endpoint always includes `host_processes`
+(`{"variant":false,"active":false}` on the standard App, and `variant: true` on
+the host-processes variant with `active` reflecting whether protection mode is
+off). App health follows this recovery UI rather than Alloy readiness. If Alloy exits,
 S6 can restart it and the Web UI remains available; **Alloy status & component
 graph** reports an upstream error until Alloy is ready again.
 
