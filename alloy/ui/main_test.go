@@ -404,6 +404,8 @@ func TestStaticUIContainsConditionalAccessibleConfiguration(t *testing.T) {
 		"Advanced &amp; optional configuration options",
 		"Collect operating-system services such as Supervisor, NetworkManager and the kernel.",
 		"Scrape Home Assistant entities and Core internals; Home Assistant's Prometheus integration must be enabled.",
+		"S.M.A.R.T. disk metrics",
+		"smartctl_exporter",
 		"Numeric Grafana Cloud traces tenant ID or a basic-auth username.",
 		"Changes Alloy's own App log verbosity, not the logs sent to Loki.",
 		"Full manual Alloy configuration override",

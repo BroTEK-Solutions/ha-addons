@@ -333,3 +333,37 @@ printf '%s\n' "url = \"${PROMETHEUS_URL}\"" "username = \"${PROMETHEUS_USERNAME}
 		}
 	}
 }
+
+func TestCommandFleetRendererIncludesSmartMetricsWhenSelected(t *testing.T) {
+	t.Setenv("ALLOY_CONTAINER_HOSTNAME", "deadbeef-alloy")
+	stored := map[string]any{
+		"operation_mode":    "fleet",
+		"instance_name":     "homeassistant",
+		"fleet_url":         "https://fleet.example",
+		"fleet_username":    "123",
+		"gcloud_rw_api_key": "SENTINEL-SECRET",
+	}
+	settings, err := fleetStarterSettings(stored, fleetStarterSelection{SmartMetrics: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	renderer := newCommandFleetReferenceRenderer("../rootfs/usr/share/alloy/generate-config.sh", &recordingValidator{})
+	manifest, err := renderer.Render(context.Background(), settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{
+		`prometheus.scrape "smartctl"`,
+		`"__address__" = "deadbeef-smartctl-exporter:9633"`,
+		`job_name        = "integrations/smartctl"`,
+		`url = "https://REPLACE-ME.invalid/api/prom/push"`,
+		`password = sys.env("GCLOUD_RW_API_KEY")`,
+	} {
+		if !bytes.Contains(manifest, []byte(expected)) {
+			t.Errorf("manifest missing %q:\n%s", expected, manifest)
+		}
+	}
+	if bytes.Contains(manifest, []byte("SENTINEL-SECRET")) {
+		t.Fatal("stored secret reached rendered manifest")
+	}
+}

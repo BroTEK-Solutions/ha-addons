@@ -44,6 +44,10 @@ assert.match(appSource, /let safeMode = false;/, "Fleet starter visibility must 
 assert.match(appSource, /configApplied && !safeMode && alloyReady && alloyHealthy/, "Fleet starter must stay hidden during Safe mode");
 assert.match(appSource, /available && !configDirty && wizardStep === "config"/, "health polling must not hide unsaved Fleet settings");
 
+assert.match(html, /data-starter="smart_metrics"[^>]+type="checkbox"/, "Fleet starter must offer smart_metrics");
+assert.match(html, /name="smart_metrics"[^>]+type="checkbox"/, "Local metrics must offer smart_metrics");
+assert.match(appSource, /smart_metrics:\s*false/, "UI defaults must keep smart_metrics off by default");
+
 const secretField = {
   name: "loki_password",
   dataset: { secret: "", configured: "true" },
@@ -66,6 +70,7 @@ const form = {
   elements: {
     namedItem(name) {
       if (name === "process_metrics") return processMetricsField;
+      if (name === "smart_metrics") return smartMetricsField;
       return name === "manual_config_enabled" ? manualToggle : name === "manual_config" ? manualField : null;
     },
   },
@@ -74,7 +79,7 @@ const form = {
   },
   querySelectorAll(selector) {
     if (selector === "[name]:not([disabled]):not([data-secret])") {
-      return [logLevelField, additionalArgsField, additionalConfigField, processMetricsField, fleetUrlField, fleetUsernameField]
+      return [logLevelField, additionalArgsField, additionalConfigField, smartMetricsField, processMetricsField, fleetUrlField, fleetUsernameField]
         .filter((field) => !field.disabled);
     }
     return [];
@@ -118,6 +123,9 @@ const additionalConfigWrapper = { dataset: { mode: "local" }, hidden: true, quer
 // visibility is active; otherwise the control stays hidden and is never submitted.
 const processMetricsField = { name: "process_metrics", type: "checkbox", checked: false, disabled: false, dataset: {} };
 const processMetricsWrapper = { dataset: { mode: "local", hostProcesses: "" }, hidden: false, querySelectorAll() { return [processMetricsField]; } };
+const smartMetricsField = { name: "smart_metrics", type: "checkbox", checked: false, disabled: false, dataset: {} };
+const localMetricsWrapper = { dataset: { mode: "local" }, hidden: false, querySelectorAll() { return [smartMetricsField]; } };
+const starterSmartMetricsField = { dataset: { starter: "smart_metrics" }, type: "checkbox", checked: false };
 let hostProcessStatus = { variant: false, active: false };
 let configFixture = null;
 // The Fleet container and the card nested inside it, exactly as the page nests
@@ -198,6 +206,7 @@ globalThis.document = {
   },
   querySelectorAll(selector) {
     if (selector === "[data-secret]") return [secretField];
+    if (selector === "[data-starter]") return [starterSmartMetricsField];
     // Document order, as the real querySelectorAll returns it: a container
     // always precedes the section nested inside it.
     if (selector === "[data-mode],[data-wizard-step]") {
@@ -209,6 +218,7 @@ globalThis.document = {
         advancedSection,
         logLevelWrapper,
         additionalConfigWrapper,
+        localMetricsWrapper,
         processMetricsWrapper,
         manualSection,
       ];
@@ -297,9 +307,12 @@ assert.equal(manualToggle.checked, false, "confirming a preselected mode must le
 assert.equal(configHeading.hidden, false, "the recovered mode choice must advance to configuration");
 
 // No destination endpoint is configured; generation must work anyway.
+starterSmartMetricsField.checked = true;
 generateFleetReference();
 await new Promise((resolve) => setTimeout(resolve, 0));
 await new Promise((resolve) => setTimeout(resolve, 0));
+const fleetRefRequest = requests.filter(({ url, method }) => url === "api/fleet-reference" && method === "POST").pop();
+assert.equal(JSON.parse(fleetRefRequest.body).selection.smart_metrics, true, "Fleet starter must send smart_metrics selection");
 assert.equal(fleetReference.hidden, false, "a generated manifest must be shown");
 assert.match(
   fleetReferenceManifest.value,
@@ -529,4 +542,13 @@ hostProcessStatus = { variant: false, active: false };
 await reloadPage();
 assert.equal(processMetricsWrapper.hidden, true);
 assert.doesNotMatch(runtimeStatus.textContent, /host process|host PID/i, "the standard App must not mention host processes");
+assert.equal(smartMetricsField.checked, false, "smart_metrics must default to false on reload");
+
+// Local mode saves smart_metrics when checked.
+smartMetricsField.checked = true;
+formListeners.submit({ preventDefault() {} });
+await new Promise((resolve) => setTimeout(resolve, 0));
+await new Promise((resolve) => setTimeout(resolve, 0));
+const smartSave = requests.filter(({ url, method }) => url === "api/config" && method === "POST").pop();
+assert.equal(JSON.parse(smartSave.body).options.smart_metrics, true, "Local save must persist smart_metrics");
 console.log("PASS: host process metrics are offered only where visibility is active, and its state is explained");

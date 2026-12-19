@@ -211,6 +211,7 @@ METRICS_SCRAPE_INTERVAL=$(config_or metrics_scrape_interval 60s)
 HOST_METRICS=$(config_or host_metrics true)
 HOMEASSISTANT_METRICS=$(config_or homeassistant_metrics false)
 ALLOY_METRICS=$(config_or alloy_metrics true)
+SMART_METRICS=$(config_or smart_metrics false)
 PROCESS_METRICS=$(config_or process_metrics false)
 TEMPO_URL=$(config_or tempo_url)
 TEMPO_USERNAME=$(config_or tempo_username)
@@ -246,7 +247,7 @@ fi
 
 export LOKI_URL LOKI_USERNAME PROMETHEUS_URL PROMETHEUS_USERNAME
 export INSTANCE_NAME METRICS_SCRAPE_INTERVAL LOG_LEVEL ADDITIONAL_CONFIG
-export HOST_METRICS HOMEASSISTANT_METRICS ALLOY_METRICS PROCESS_METRICS
+export HOST_METRICS HOMEASSISTANT_METRICS ALLOY_METRICS SMART_METRICS PROCESS_METRICS
 export LOGS_SYSTEM LOGS_HOMEASSISTANT LOGS_ADDONS LOGS_EXCLUDE_ADDONS LOGS_MAX_AGE
 export TEMPO_URL TEMPO_USERNAME TRACES_ENABLED TRACES_NETWORK_ACCESS
 export PYROSCOPE_URL PYROSCOPE_USERNAME ALLOY_PROFILING
@@ -409,6 +410,11 @@ if [ "${OPERATION_MODE}" != fleet ] && [ -z "${PROMETHEUS_URL}" ]; then
         bashio::log.fatal "Set prometheus_url, or turn homeassistant_metrics off."
         bashio::exit.nok
     fi
+    if [ "${SMART_METRICS}" = true ]; then
+        bashio::log.fatal "smart_metrics is enabled but prometheus_url is empty."
+        bashio::log.fatal "Set prometheus_url, or turn smart_metrics off."
+        bashio::exit.nok
+    fi
     # Only where the pipeline could exist: a stale selection in an App without
     # host process visibility is ignored, as the Web UI never offers it there.
     if [ "${PROCESS_METRICS}" = true ] && [ "${HOST_PROCESSES_ACTIVE}" = true ]; then
@@ -419,9 +425,10 @@ if [ "${OPERATION_MODE}" != fleet ] && [ -z "${PROMETHEUS_URL}" ]; then
     fi
 elif [ "${OPERATION_MODE}" != fleet ] && [ "${HOST_METRICS}" != "true" ] \
     && [ "${HOMEASSISTANT_METRICS}" != "true" ] && [ "${ALLOY_METRICS}" != "true" ] \
+    && [ "${SMART_METRICS}" != "true" ] \
     && { [ "${PROCESS_METRICS}" != true ] || [ "${HOST_PROCESSES_ACTIVE}" != true ]; }; then
-    bashio::log.warning "prometheus_url is set but both host_metrics and"
-    bashio::log.warning "homeassistant_metrics are off, so no metrics will be sent."
+    bashio::log.warning "prometheus_url is set but all metric sources are off,"
+    bashio::log.warning "so no metrics will be sent."
 fi
 
 # Attributes are emitted verbatim into the Alloy config. The schema already
@@ -495,7 +502,7 @@ bashio::log.info "Grafana Alloy for Home Assistant"
 [ -n "${PROMETHEUS_URL}" ] && \
     bashio::log.info "Metrics -> Prometheus: ${PROMETHEUS_URL} (every ${METRICS_SCRAPE_INTERVAL}) $(auth_note "${PROMETHEUS_USERNAME}")"
 [ -n "${PROMETHEUS_URL}" ] && \
-    bashio::log.info "Metric sources: host=${HOST_METRICS} homeassistant=${HOMEASSISTANT_METRICS}"
+    bashio::log.info "Metric sources: host=${HOST_METRICS} homeassistant=${HOMEASSISTANT_METRICS} smart=${SMART_METRICS}"
 if [ "${OPERATION_MODE}" != fleet ] && [ -n "${PROMETHEUS_URL}" ] && [ "${PROCESS_METRICS}" = true ] \
     && [ "${HOST_PROCESSES_ACTIVE}" = true ]; then
     bashio::log.info "Host process metrics: one series group per executable name."

@@ -643,6 +643,28 @@ expect_fatal "home assistant metrics without a Prometheus endpoint" \
   "{${LOKI},\"homeassistant_metrics\":true}" \
   "homeassistant_metrics is enabled but prometheus_url is empty"
 
+expect_ok "smartctl metrics" "{${PROM},\"smart_metrics\":true}" \
+  'prometheus.scrape "smartctl"' \
+  'job_name        = "integrations/smartctl"'
+TESTS=$((TESTS + 1))
+run_init "{${PROM}}"
+if grep -qF 'prometheus.scrape "smartctl"' <<<"${RUN_CONFIG}"; then
+  fail "smartctl metrics were emitted without being enabled"
+else
+  pass "smartctl metrics are off by default"
+fi
+expect_fatal "smartctl metrics without a Prometheus endpoint" \
+  "{${LOKI},\"smart_metrics\":true}" \
+  "smart_metrics is enabled but prometheus_url is empty"
+TESTS=$((TESTS + 1))
+run_init "{${PROM},\"smart_metrics\":true,\"host_metrics\":false,\"alloy_metrics\":false}"
+if [ "${RUN_RC}" -ne 0 ] || grep -qF "no metrics will be sent" <<<"${RUN_OUT}"; then
+  fail "smart-only metrics must start without the no-metrics warning"
+  indent "${RUN_OUT}"
+else
+  pass "smart-only metrics do not warn that no metrics will be sent"
+fi
+
 
 echo
 echo "== host process metrics exist only in the variant with the host PID namespace =="

@@ -187,3 +187,38 @@ exit 0
 		})
 	}
 }
+
+func TestAlloyValidatorRendersSmartMetricsWhenEnabled(t *testing.T) {
+	dir := t.TempDir()
+	alloy := filepath.Join(dir, "alloy")
+	configCopy := filepath.Join(dir, "rendered.alloy")
+	script := `#!/usr/bin/env bash
+set -eu
+cp "${@: -1}" "` + configCopy + `"
+`
+	if err := os.WriteFile(alloy, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ALLOY_CONTAINER_HOSTNAME", "deadbeef-alloy")
+	validator := newAlloyValidator("../rootfs/usr/share/alloy/generate-config.sh", alloy, "")
+	if err := validator.Validate(context.Background(), map[string]any{
+		"operation_mode": "local",
+		"prometheus_url": "https://prom.example/api/prom/push",
+		"smart_metrics":  true,
+	}); err != nil {
+		t.Fatalf("Validate() error = %v", err)
+	}
+	rendered, err := os.ReadFile(configCopy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`prometheus.scrape "smartctl"`,
+		`"__address__" = "deadbeef-smartctl-exporter:9633"`,
+		`job_name        = "integrations/smartctl"`,
+	} {
+		if !strings.Contains(string(rendered), want) {
+			t.Fatalf("rendered candidate missing %q:\n%s", want, rendered)
+		}
+	}
+}
