@@ -9,7 +9,8 @@ if [[ "$(uname -s)" != Linux || "$(cat /sys/module/apparmor/parameters/enabled 2
 fi
 command -v apparmor_parser >/dev/null
 sudo -n true
-docker info --format '{{json .SecurityOptions}}' | grep -q 'name=apparmor'
+security_options="$(docker info --format '{{json .SecurityOptions}}')"
+grep -q 'name=apparmor' <<<"${security_options}"
 arch="$(docker image inspect --format '{{.Architecture}}' "$IMAGE")"
 tmp="$(mktemp -d)"
 profile="ha-pdc-$(basename "$tmp")_grafana_pdc"

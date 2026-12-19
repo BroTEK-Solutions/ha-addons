@@ -239,7 +239,7 @@ lock_pid=$!
 start "${CONTAINER}" "${IMAGE}" --pid=host
 stalled=false
 for _ in {1..30}; do
-    if docker logs "${CONTAINER}" 2>&1 | grep -qF 'service init-alloy: starting'; then
+    if logs="$(docker logs "${CONTAINER}" 2>&1)" && grep -qF 'service init-alloy: starting' <<<"${logs}"; then
         stalled=true
         break
     fi
@@ -247,7 +247,7 @@ for _ in {1..30}; do
 done
 "${stalled}" || fail "startup never reached init-alloy"
 sleep 2
-if docker logs "${CONTAINER}" 2>&1 | grep -qF 'service init-alloy successfully started'; then
+if logs="$(docker logs "${CONTAINER}" 2>&1)" && grep -qF 'service init-alloy successfully started' <<<"${logs}"; then
     fail "init-alloy finished although the settings lock was held"
 fi
 stop_started=${SECONDS}
@@ -264,7 +264,7 @@ exit_code="$(docker inspect --format '{{.State.ExitCode}}' "${CONTAINER}")"
 # lines after `docker wait` returns), so give it a few seconds.
 handled=false
 for _ in {1..10}; do
-    if docker logs "${CONTAINER}" 2>&1 | grep -qF '[alloy-init] Stopping services.'; then
+    if logs="$(docker logs "${CONTAINER}" 2>&1)" && grep -qF '[alloy-init] Stopping services.' <<<"${logs}"; then
         handled=true
         break
     fi
@@ -314,7 +314,7 @@ start "${CONTAINER}" "${IMAGE}" --network "container:${STANDARD_CONTAINER}" --pi
 wait_for_services "${STANDARD_CONTAINER}" 8099 12345
 wait_for_services "${CONTAINER}" "${UI_PORT}" "${ALLOY_PORT}"
 for name in "${STANDARD_CONTAINER}" "${CONTAINER}"; do
-    if docker logs "${name}" 2>&1 | grep -qi 'address already in use'; then
+    if logs="$(docker logs "${name}" 2>&1)" && grep -qi 'address already in use' <<<"${logs}"; then
         docker logs "${name}" >&2 2>&1
         fail "${name} hit a port collision"
     fi
