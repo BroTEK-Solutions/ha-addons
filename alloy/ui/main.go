@@ -44,6 +44,9 @@ type statusResponse struct {
 	RecoveryAvailable bool `json:"recovery_available"`
 	SettingsReadable  bool `json:"settings_readable"`
 
+	// HostProcesses is always present in /api/status JSON (never omitted),
+	// returning {"variant":false,"active":false} on the standard App so callers
+	// and the ingress UI share one uniform status schema.
 	HostProcesses hostProcessStatus `json:"host_processes"`
 }
 

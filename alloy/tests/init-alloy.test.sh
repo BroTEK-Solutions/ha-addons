@@ -715,11 +715,13 @@ fi
 # Selected and visible but nowhere to send it fails loudly, as homeassistant_metrics does.
 TESTS=$((TESTS + 1))
 run_init "{${LOKI},\"process_metrics\":true}" "" true true
-if [ "${RUN_RC}" -eq 0 ] || ! grep -qF "process_metrics is enabled but prometheus_url is empty" <<<"${RUN_OUT}"; then
-  fail "host process metrics without a Prometheus endpoint must be rejected"
+if [ "${RUN_RC}" -eq 0 ] \
+  || ! grep -qF "process_metrics is enabled but prometheus_url is empty" <<<"${RUN_OUT}" \
+  || ! grep -qF "safe_mode" <<<"${RUN_OUT}"; then
+  fail "host process metrics without a Prometheus endpoint must be rejected and mention safe_mode"
   indent "${RUN_OUT}"
 else
-  pass "host process metrics without a Prometheus endpoint are rejected"
+  pass "host process metrics without a Prometheus endpoint are rejected and mention safe_mode"
 fi
 
 # Process metrics alone do send metrics, so the empty-metrics warning is wrong.

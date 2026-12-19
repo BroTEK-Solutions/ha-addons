@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -86,6 +88,11 @@ SUBSTITUTIONS: dict[str, list[tuple[str, str, int]]] = {
         (
             f'LOGS_EXCLUDE_ADDONS="${{LOGS_EXCLUDE_ADDONS:-{EXCLUDED[0]}}}"',
             f'LOGS_EXCLUDE_ADDONS="${{LOGS_EXCLUDE_ADDONS:-{EXCLUDED[1]}}}"',
+            1,
+        ),
+        (
+            f'ADDON_SLUG="${{ADDON_SLUG:-{EXCLUDED[0]}}}"',
+            f'ADDON_SLUG="${{ADDON_SLUG:-{EXCLUDED[1]}}}"',
             1,
         ),
     ],
@@ -234,11 +241,88 @@ def wanted_source(relative: Path) -> bool:
     return True
 
 
+FORBIDDEN_TOKENS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "loopback Alloy address",
+        re.compile(r"127\.0\.0\.1:12345|(?<![A-Za-z0-9_.-])12345(?![A-Za-z0-9_.-])"),
+    ),
+    (
+        "standard ingress port",
+        re.compile(r"(?<![A-Za-z0-9_.-])8099(?![A-Za-z0-9_.-])"),
+    ),
+    (
+        "standard default instance",
+        re.compile(r"(?:(?<![A-Za-z0-9_-])|(?<=:-))homeassistant(?![A-Za-z0-9_-])"),
+    ),
+    (
+        "standard App slug/collector",
+        re.compile(r"(?:(?<![A-Za-z0-9_./-])|(?<=:-))alloy(?![A-Za-z0-9_./-])"),
+    ),
+)
+
+ISOLATION_ALLOWLIST: dict[str, tuple[re.Pattern[str], ...]] = {
+    "config.yaml": (
+        re.compile(r"^# The standard Alloy App uses 8099 on the same host network\.$"),
+    ),
+    "DOCS.md": (re.compile(r"\(`alloy_host` here, `alloy` in the"),),
+    "reporter/publish.go": (re.compile(r'discoveryPrefix = "homeassistant"'),),
+    "reporter/specs.go": (re.compile(r'case "alloy":'),),
+    "rootfs/etc/s6-overlay/s6-rc.d/alloy-reporter/run": (re.compile(r"^REPORTER_APP=alloy$"),),
+    "rootfs/etc/s6-overlay/s6-rc.d/init-alloy/run": (
+        re.compile(
+            r"^# Passwords are deliberately NOT read here - they are exported by the alloy$"
+        ),
+        re.compile(r"homeassistant=\$\{HOMEASSISTANT_METRICS\}"),
+    ),
+    "rootfs/usr/share/alloy/generate-config.sh": (
+        re.compile(r'regex\s+= "\^homeassistant\$"'),
+        re.compile(r'prometheus\.scrape "homeassistant" \{'),
+        re.compile(r'job_name\s+= "homeassistant"'),
+        re.compile(r'prometheus\.scrape "alloy" \{'),
+        re.compile(r'pyroscope\.scrape "alloy" \{'),
+        re.compile(r'"service_name" = "alloy",'),
+    ),
+}
+
+
+def tracked_files(directory: Path) -> list[Path]:
+    if not directory.is_dir():
+        return []
+    output = subprocess.check_output(
+        ["git", "-C", str(directory), "ls-files", "-z", "--", "."],
+    )
+    paths = [directory / entry.decode() for entry in output.split(b"\0") if entry]
+    return sorted(path for path in paths if path.is_file())
+
+
+def check_variant_isolation(expected: dict[Path, tuple[bytes, int]]) -> None:
+    violations: list[str] = []
+    for destination, (content, _mode) in sorted(expected.items()):
+        if destination.suffix in {".png"}:
+            continue
+        relative = destination.relative_to(TARGET).as_posix()
+        allowed_patterns = ISOLATION_ALLOWLIST.get(relative, ())
+        text = content.decode()
+        for lineno, line in enumerate(text.splitlines(), 1):
+            allowed_spans = [
+                match.span() for allowed in allowed_patterns for match in allowed.finditer(line)
+            ]
+            for label, pattern in FORBIDDEN_TOKENS:
+                for match in pattern.finditer(line):
+                    start, end = match.span()
+                    if any(a_start <= start and end <= a_end for a_start, a_end in allowed_spans):
+                        continue
+                    violations.append(
+                        f"{SLUG}/{relative}:{lineno}: unexpected {label} {match.group(0)!r} in {line.strip()!r}"
+                    )
+    if violations:
+        details = "\n  ".join(violations)
+        raise ValueError(f"Generated {SLUG}/ leaked standard-App identifier(s):\n  {details}")
+
+
 def expected_files() -> dict[Path, tuple[bytes, int]]:
     result: dict[Path, tuple[bytes, int]] = {}
-    for source in sorted(SOURCE.rglob("*")):
-        if not source.is_file():
-            continue
+    for source in tracked_files(SOURCE):
         relative = source.relative_to(SOURCE)
         if not wanted_source(relative):
             continue
@@ -264,8 +348,8 @@ def expected_files() -> dict[Path, tuple[bytes, int]]:
     intro = (OVERLAY / "DOCS.md").read_text()
     result[TARGET / "DOCS.md"] = ((intro.rstrip("\n") + "\n\n" + body).encode(), 0o644)
 
-    for source in sorted(OVERLAY.rglob("*")):
-        if not source.is_file() or source.name == "DOCS.md":
+    for source in tracked_files(OVERLAY):
+        if source.name == "DOCS.md":
             continue
         relative = source.relative_to(OVERLAY)
         mode = 0o755 if source.stat().st_mode & stat.S_IXUSR else 0o644
@@ -276,6 +360,7 @@ def expected_files() -> dict[Path, tuple[bytes, int]]:
 def synchronize(check: bool) -> int:
     stale: list[str] = []
     expected = expected_files()
+    check_variant_isolation(expected)
     existing = {path for path in TARGET.rglob("*") if path.is_file()} if TARGET.exists() else set()
     existing = {
         path for path in existing if path.relative_to(TARGET).as_posix() not in VARIANT_OWNED
