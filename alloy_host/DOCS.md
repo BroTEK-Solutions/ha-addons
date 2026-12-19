@@ -231,6 +231,16 @@ HAOS does not expose its host root filesystem to Apps. Filesystem usage therefor
 covers the mapped `share`, `media` and `backup` paths rather than a host-wide
 `df`. Host CPU, memory, disk-I/O and network counters remain available.
 
+CPU power (RAPL) metrics are unavailable in an App container because Docker
+masks `/sys/devices/virtual/powercap` in non-privileged containers, so the
+`rapl` collector is disabled.
+
+On HAOS out of the box, host metrics can include CPU and board temperatures
+supported by stock kernel drivers. Fans, board voltages, memory temperatures and
+SATA drive temperatures need kernel drivers that HAOS does not build - they are
+provided by the companion **Hardware Sensor Drivers** (`hwmon_drivers`) App in
+this repository.
+
 ## Instance identity labels
 
 Alloy runs as a container, so anything it reports about itself carries a
