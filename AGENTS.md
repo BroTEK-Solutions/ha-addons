@@ -89,6 +89,13 @@ hold the shared cross-process lock across read, merge, validation and replacemen
 lock acquisition. Safe mode ignores saved runtime flags and credentials; its ingress-only recovery
 action archives exact existing bytes before resetting settings. Never replace this with a silent reset.
 
+Alloy (`host_network: true`) receives Supervisor CoreDNS (`172.30.32.3`, search `local.hass.io`)
+and reaches sibling Apps on the internal Supervisor network without published host ports. For
+`smart_metrics`, Alloy scrapes `http://<repo-hash>-smartctl-exporter:9633/metrics` (surviving
+restarts of both Apps) by stripping `-alloy-host` or `-alloy` from its own container hostname, with
+a `smartctl-exporter:9633` fallback outside Supervisor and `SMARTCTL_EXPORTER_ADDRESS` /
+`ALLOY_CONTAINER_HOSTNAME` overrides for testing or Fleet targeting.
+
 `just test-pdc-apparmor` boots the actual PDC agent, UI and reporter under the shipped policy
 on an enforcing Linux Docker host, using an isolated certificate signer and paired filesystem
 write controls. It is required by `just ci`; Ubuntu proof does not replace the separate real-HAOS

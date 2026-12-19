@@ -419,6 +419,78 @@ check_contains "$OUT" 'prometheus.scrape "homeassistant"'
 check_absent   "$OUT" 'prometheus.exporter.unix'
 validate_alloy "$OUT" "hass-metrics-only"
 
+echo "== S.M.A.R.T. disk metrics (smartctl_exporter) =="
+# Off by default: SMART_METRICS=false is byte-identical to SMART_METRICS unset.
+OUT_UNSET="$(gen OPERATION_MODE=local LOKI_URL=http://loki:3100/loki/api/v1/push PROMETHEUS_URL=http://prom:9090/api/v1/write)"
+OUT_FALSE="$(gen OPERATION_MODE=local LOKI_URL=http://loki:3100/loki/api/v1/push PROMETHEUS_URL=http://prom:9090/api/v1/write SMART_METRICS=false)"
+TESTS=$((TESTS+1))
+if [ "$OUT_UNSET" = "$OUT_FALSE" ]; then
+  pass "smart_metrics=false is byte-identical to smart_metrics absent (local)"
+else
+  fail "smart_metrics=false differs from smart_metrics absent (local)"
+fi
+check_absent "$OUT_FALSE" 'prometheus.scrape "smartctl"'
+
+FLEET_UNSET="$(gen OPERATION_MODE=fleet FLEET_REFERENCE_PIPELINE=true PROMETHEUS_URL=https://prom.example.net/api/prom/push PROMETHEUS_USERNAME=222)"
+FLEET_FALSE="$(gen OPERATION_MODE=fleet FLEET_REFERENCE_PIPELINE=true PROMETHEUS_URL=https://prom.example.net/api/prom/push PROMETHEUS_USERNAME=222 SMART_METRICS=false)"
+TESTS=$((TESTS+1))
+if [ "$FLEET_UNSET" = "$FLEET_FALSE" ]; then
+  pass "smart_metrics=false is byte-identical to smart_metrics absent (fleet starter)"
+else
+  fail "smart_metrics=false differs from smart_metrics absent (fleet starter)"
+fi
+
+# Standard Alloy hostname (<repo-hash>-alloy -> <repo-hash>-smartctl-exporter:9633)
+OUT="$(gen OPERATION_MODE=local PROMETHEUS_URL=https://prom.example.net/api/prom/push \
+  INSTANCE_NAME=hass-test METRICS_SCRAPE_INTERVAL=30s HOST_METRICS=false ALLOY_METRICS=false \
+  SMART_METRICS=true ALLOY_CONTAINER_HOSTNAME=deadbeef-alloy)"
+SMART_BLOCK="$(block "$OUT" 'prometheus.scrape "smartctl" {')"
+check_contains "$SMART_BLOCK" '"__address__" = "deadbeef-smartctl-exporter:9633"'
+check_contains "$SMART_BLOCK" '"instance"    = "hass-test"'
+check_contains "$SMART_BLOCK" 'forward_to      = [prometheus.remote_write.metrics.receiver]'
+check_contains "$SMART_BLOCK" 'scrape_interval = "30s"'
+check_contains "$SMART_BLOCK" 'metrics_path    = "/metrics"'
+check_contains "$SMART_BLOCK" 'job_name        = "integrations/smartctl"'
+check_absent   "$OUT" 'prometheus.exporter.unix'
+check_absent   "$OUT" 'prometheus.relabel "host_identity"'
+validate_alloy "$OUT" "local-smart-metrics"
+
+# Host-processes variant hostname (<repo-hash>-alloy-host -> <repo-hash>-smartctl-exporter:9633)
+OUT="$(gen OPERATION_MODE=local PROMETHEUS_URL=https://prom.example.net/api/prom/push \
+  SMART_METRICS=true ALLOY_CONTAINER_HOSTNAME=deadbeef-alloy-host)"
+check_contains "$OUT" '"__address__" = "deadbeef-smartctl-exporter:9633"'
+
+# Fallback outside Supervisor when hostname has no -alloy suffix
+OUT="$(gen OPERATION_MODE=local PROMETHEUS_URL=https://prom.example.net/api/prom/push \
+  HOST_METRICS=false ALLOY_METRICS=false SMART_METRICS=true ALLOY_CONTAINER_HOSTNAME=devbox)"
+check_contains "$OUT" '"__address__" = "smartctl-exporter:9633"'
+validate_alloy "$OUT" "smart-metrics-fallback"
+
+# Explicit SMARTCTL_EXPORTER_ADDRESS override wins
+OUT="$(gen OPERATION_MODE=local PROMETHEUS_URL=https://prom.example.net/api/prom/push \
+  SMART_METRICS=true ALLOY_CONTAINER_HOSTNAME=deadbeef-alloy SMARTCTL_EXPORTER_ADDRESS=127.0.0.1:9633)"
+check_contains "$OUT" '"__address__" = "127.0.0.1:9633"'
+
+# Fleet starter pipeline with smart_metrics=true
+OUT="$(gen OPERATION_MODE=fleet FLEET_REFERENCE_PIPELINE=true \
+  FLEET_URL=https://fleet-management-prod-001.example.invalid FLEET_USERNAME=987654 \
+  PROMETHEUS_URL=https://prom.example.net/api/prom/push PROMETHEUS_USERNAME=222 \
+  HOST_METRICS=false ALLOY_METRICS=false SMART_METRICS=true ALLOY_CONTAINER_HOSTNAME=deadbeef-alloy)"
+check_contains "$OUT" 'prometheus.scrape "smartctl"'
+check_contains "$OUT" '"__address__" = "deadbeef-smartctl-exporter:9633"'
+check_contains "$OUT" 'job_name        = "integrations/smartctl"'
+check_contains "$OUT" 'password = sys.env("GCLOUD_RW_API_KEY")'
+check_absent   "$OUT" 'remotecfg {'
+check_absent   "$OUT" 'logging {'
+validate_alloy "$OUT" "fleet-starter-smart-metrics"
+
+# Fleet mode without FLEET_REFERENCE_PIPELINE emits no local scrape, and missing PROMETHEUS_URL emits none.
+OUT="$(gen OPERATION_MODE=fleet FLEET_URL=https://fleet-management-prod-001.example.invalid \
+  PROMETHEUS_URL=https://prom.example.net/api/prom/push SMART_METRICS=true)"
+check_absent "$OUT" 'prometheus.scrape "smartctl"'
+OUT="$(gen OPERATION_MODE=local LOKI_URL=https://logs.example.net/loki/api/v1/push SMART_METRICS=true)"
+check_absent "$OUT" 'prometheus.scrape "smartctl"'
+
 # Nothing Home Assistant-shaped should appear unless it was asked for.
 OUT="$(gen PROMETHEUS_URL=https://prom.example.net/api/prom/push)"
 check_absent   "$OUT" 'core/api/prometheus'

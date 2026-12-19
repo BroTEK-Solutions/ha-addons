@@ -26,6 +26,7 @@ METRICS_SCRAPE_INTERVAL="${METRICS_SCRAPE_INTERVAL:-60s}"
 HOST_METRICS="${HOST_METRICS:-true}"
 HOMEASSISTANT_METRICS="${HOMEASSISTANT_METRICS:-false}"
 ALLOY_METRICS="${ALLOY_METRICS:-true}"
+SMART_METRICS="${SMART_METRICS:-false}"
 TEMPO_URL="${TEMPO_URL:-}"
 TEMPO_USERNAME="${TEMPO_USERNAME:-}"
 TRACES_ENABLED="${TRACES_ENABLED:-false}"
@@ -62,6 +63,30 @@ pipeline_secret() {
     printf '%s' GCLOUD_RW_API_KEY
   else
     printf '%s' "$1"
+  fi
+}
+
+# Resolve the sibling smartctl_exporter target from SMARTCTL_EXPORTER_ADDRESS
+# or by stripping -alloy-host / -alloy from Alloy's container hostname.
+smartctl_exporter_address() {
+  if [ -n "${SMARTCTL_EXPORTER_ADDRESS:-}" ]; then
+    printf '%s' "${SMARTCTL_EXPORTER_ADDRESS}"
+    return 0
+  fi
+  local host repo_prefix
+  host="${ALLOY_CONTAINER_HOSTNAME:-}"
+  if [ -z "${host}" ]; then
+    case "${HOSTNAME:-}" in
+      *-alloy-host|*-alloy) host="${HOSTNAME}" ;;
+      *) host="$(hostname 2>/dev/null || printf '%s' "${HOSTNAME:-}")" ;;
+    esac
+  fi
+  repo_prefix="${host%-alloy-host}"
+  repo_prefix="${repo_prefix%-alloy}"
+  if [ -n "${repo_prefix}" ] && [ "${repo_prefix}" != "${host}" ]; then
+    printf '%s-smartctl-exporter:9633' "${repo_prefix}"
+  else
+    printf 'smartctl-exporter:9633'
   fi
 }
 
@@ -392,6 +417,26 @@ prometheus.scrape "alloy" {
   scrape_interval = "${METRICS_SCRAPE_INTERVAL}"
   metrics_path    = "/metrics"
   job_name        = "integrations/alloy"
+}
+ALLOYCONFIG
+fi
+
+if pipeline_enabled && [ -n "${PROMETHEUS_URL}" ] && [ "${SMART_METRICS}" = "true" ]; then
+  smartctl_target="$(smartctl_exporter_address)"
+cat <<ALLOYCONFIG
+
+// --- S.M.A.R.T. disk health metrics (smartctl_exporter App) ---
+// Reached over the internal Supervisor network via CoreDNS (172.30.32.3);
+// the sibling App publishes no host port.
+prometheus.scrape "smartctl" {
+  targets = [{
+    "__address__" = "${smartctl_target}",
+    "instance"    = "${INSTANCE_NAME}",
+  }]
+  forward_to      = [prometheus.remote_write.metrics.receiver]
+  scrape_interval = "${METRICS_SCRAPE_INTERVAL}"
+  metrics_path    = "/metrics"
+  job_name        = "integrations/smartctl"
 }
 ALLOYCONFIG
 fi

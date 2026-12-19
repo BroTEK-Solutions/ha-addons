@@ -164,6 +164,11 @@ func TestValidateModeRequirementsRejectsInvalidLocalCrossFieldOptions(t *testing
 			"Prometheus endpoint",
 		},
 		{
+			"S.M.A.R.T. metrics without Prometheus",
+			map[string]any{"operation_mode": "local", "loki_url": "https://logs.example", "smart_metrics": true},
+			"Prometheus endpoint",
+		},
+		{
 			"Loki username without password",
 			map[string]any{"operation_mode": "local", "loki_url": "https://logs.example", "loki_username": "123"},
 			"Loki username and password",
@@ -207,5 +212,14 @@ func TestValidateModeRequirementsAllowsCompleteManualOverrideWithoutDestinations
 	})
 	if err != nil {
 		t.Fatalf("manual override rejected: %v", err)
+	}
+}
+
+func TestSmartMetricsIsABooleanSetting(t *testing.T) {
+	if err := validateSettingType("smart_metrics", true); err != nil {
+		t.Fatalf("smart_metrics=true rejected: %v", err)
+	}
+	if err := validateSettingType("smart_metrics", "true"); err == nil {
+		t.Fatal("smart_metrics accepted a string")
 	}
 }

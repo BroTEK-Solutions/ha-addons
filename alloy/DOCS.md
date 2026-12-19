@@ -159,6 +159,11 @@ All enabled metric sources share one Prometheus remote-write destination:
   in Home Assistant first.
 - **Alloy self-monitoring metrics** (on by default): Alloy's own component and
   process metrics from the internal server on port 12345.
+- **S.M.A.R.T. disk metrics** (off by default): NVMe, SATA and USB drive health
+  metrics scraped from the companion `smartctl_exporter` App over the internal
+  Supervisor network (`<repo-hash>-smartctl-exporter:9633/metrics`, job
+  `integrations/smartctl`). Install and start `smartctl_exporter` first; no
+  host port needs to be published.
 
 The scrape interval defaults to **60s**. The instance label defaults to
 `homeassistant`. Both controls are under **Advanced & optional configuration

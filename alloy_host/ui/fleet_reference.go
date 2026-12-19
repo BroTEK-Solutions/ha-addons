@@ -31,6 +31,7 @@ type fleetStarterSelection struct {
 	HostMetrics           bool   `json:"host_metrics"`
 	HomeAssistantMetrics  bool   `json:"homeassistant_metrics"`
 	AlloyMetrics          bool   `json:"alloy_metrics"`
+	SmartMetrics          bool   `json:"smart_metrics"`
 	LogsSystem            bool   `json:"logs_system"`
 	LogsHomeAssistant     bool   `json:"logs_homeassistant"`
 	LogsAddons            bool   `json:"logs_addons"`
@@ -72,6 +73,7 @@ func fleetStarterSettings(stored map[string]any, selection fleetStarterSelection
 		"host_metrics":            selection.HostMetrics,
 		"homeassistant_metrics":   selection.HomeAssistantMetrics,
 		"alloy_metrics":           selection.AlloyMetrics,
+		"smart_metrics":           selection.SmartMetrics,
 		"logs_system":             selection.LogsSystem,
 		"logs_homeassistant":      selection.LogsHomeAssistant,
 		"logs_addons":             selection.LogsAddons,
@@ -194,7 +196,8 @@ var fleetReferenceDestinations = []struct {
 		selected: func(settings map[string]any) bool {
 			return optionEnabled(settings, "host_metrics") ||
 				optionEnabled(settings, "homeassistant_metrics") ||
-				optionEnabled(settings, "alloy_metrics")
+				optionEnabled(settings, "alloy_metrics") ||
+				optionEnabled(settings, "smart_metrics")
 		},
 	},
 	{
