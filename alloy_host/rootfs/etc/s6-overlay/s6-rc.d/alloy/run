@@ -7,8 +7,10 @@
 # the ingress-owned v2 settings store. Native App options are recovery-only.
 SETTINGS_FILE="${SETTINGS_FILE:-/data/settings.json}"
 
-# Direct Go/XDG caches (os.UserCacheDir) into /tmp, which the AppArmor profile
-# keeps writable, instead of /root/.cache which is read-only under confinement.
+# Direct Go/XDG caches (os.UserHomeDir and os.UserCacheDir) into /tmp, which
+# the AppArmor profile keeps writable, instead of /root/.cache which is
+# read-only under confinement.
+export HOME=/tmp
 export XDG_CACHE_HOME=/tmp/.cache
 
 # Startup flags. The first three are fixed: ingress proxies the prefixed UI,
