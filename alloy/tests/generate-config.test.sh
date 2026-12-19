@@ -160,6 +160,8 @@ validate_alloy "$OUT" "logs-auth"
 echo "== metrics-only (with basic auth) =="
 OUT="$(gen LOG_LEVEL=info PROMETHEUS_URL=http://prom:9090/api/v1/write PROMETHEUS_USERNAME=12345 INSTANCE_NAME=hass-test METRICS_SCRAPE_INTERVAL=30s)"
 check_contains "$OUT" 'prometheus.exporter.unix "host"'
+HOST_EXPORTER="$(block "$OUT" 'prometheus.exporter.unix "host" {')"
+check_contains "$HOST_EXPORTER" 'disable_collectors = ["ipvs", "btrfs", "infiniband", "xfs", "zfs", "nfs", "nfsd", "mdadm", "rapl"]'
 check_contains "$OUT" 'discovery.relabel "host"'
 check_contains "$OUT" 'target_label = "instance"'
 check_contains "$OUT" 'replacement  = "hass-test"'
@@ -316,6 +318,8 @@ OUT="$(gen OPERATION_MODE=fleet FLEET_REFERENCE_PIPELINE=true \
   ADDITIONAL_CONFIG='prometheus.exporter.self "retained-local-config" {}')"
 check_contains "$OUT" 'loki.source.journal "journal"'
 check_contains "$OUT" 'prometheus.exporter.unix "host"'
+FLEET_HOST_EXPORTER="$(block "$OUT" 'prometheus.exporter.unix "host" {')"
+check_contains "$FLEET_HOST_EXPORTER" 'disable_collectors = ["ipvs", "btrfs", "infiniband", "xfs", "zfs", "nfs", "nfsd", "mdadm", "rapl"]'
 check_contains "$OUT" 'password = sys.env("GCLOUD_RW_API_KEY")'
 check_absent   "$OUT" 'prometheus.exporter.self "retained-local-config" {}'
 check_absent   "$OUT" 'logging {'
