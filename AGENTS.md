@@ -1,8 +1,9 @@
 # ha-addons
 
-Home Assistant App repository for BroTEK Solutions. Four Apps published as signed multi-arch images
-from `alloy/`, `grafana_pdc/`, `grafana_sm/` and `grafana_sm_browser/`. `README.md` is the
-user-facing description; this file is the contributor contract.
+Home Assistant App repository for BroTEK Solutions. Seven Apps published as signed container
+images from `alloy/`, `alloy_host/`, `grafana_pdc/`, `grafana_sm/`, `grafana_sm_browser/`,
+`hwmon_drivers/` (amd64 only) and `smartctl_exporter/`. `README.md` is the user-facing
+description; this file is the contributor contract.
 
 <!-- BEGIN vended: rknightion/.github -->
 ## Contributor rules (vended)
@@ -49,14 +50,19 @@ The Synthetic Monitoring test recipe runs both the shared launcher and status-pa
 
 Publication uses a non-cancelling maximum queue; only PR runs supersede prior runs. The required
 `ci-success` check rejects skipped prerequisites, except an image build after successful no-change
-selection. Release Please depends on that same check. The release recovery procedure is in `README.md`.
+selection. Each App ships via its own Release Please PR; `.release-please-manifest.json` separates
+adjacent real App entries with `<app>+FILLER: "0.0.0"` keys so parallel release PRs merge without
+line conflicts. `builder.yaml` invokes `release.yaml` in release-only mode only after a
+version-publishing `main` push passes `ci-success`, and `scripts/check_pending_releases.py` verifies
+published GHCR manifests before tagging; `release.yaml` refreshes open release PRs on a 4-hourly
+schedule (`47 */4 * * *`) and `workflow_dispatch`. The release recovery procedure is in `README.md`.
 
 The local actionlint job copies the pinned shared reusable because actionlint 1.7.12 does not parse
 GitHub's supported `concurrency.queue`. Before the exact queue-key diagnostic is ignored,
 `just test-workflows` requires the sole permitted queue context and the PR/publication policies.
 Do not broaden that exception. Restore the shared reusable when its parser supports this feature.
 
-The four App metadata linters continue after failures and a final outcome check fails the job if
+All seven App metadata linters continue after failures and a final outcome check fails the job if
 any App did not pass. To reproduce one locally, clone `https://github.com/frenck/action-addon-linter`,
 check out the exact action SHA in `.github/workflows/builder.yaml`, then build its `src/` directory
 with `docker build -t local/app-linter <clone>/src`. From this repository run
@@ -103,12 +109,18 @@ pre-merge criterion for the confinement change.
 
 ## Rules that are easy to break by accident
 
-**`grafana_sm/` and `grafana_sm_browser/` are generated.** Edit `synthetic_monitoring_shared/` and
-run `just gen`. Only `Dockerfile` and `CHANGELOG.md` are variant-owned. CI rejects drift.
+**`alloy_host/`, `grafana_sm/`, `grafana_sm_browser/` and `<app>/reporter/` copies are generated.**
+Edit `alloy/` (plus `alloy_host_overlay/`), `synthetic_monitoring_shared/` or `shared/reporter/`
+and run `just gen`. Only `CHANGELOG.md` (and `Dockerfile` on the Synthetic Monitoring variants) are
+variant-owned. `shared/reporter/` copies only each App's own `spec_<app>.go` file into its
+`<app>/reporter/` tree so an entity spec change never dirties unrelated Apps. CI rejects drift.
 
 **Never hand-edit an App version.** `config.yaml` `version:` and `.release-please-manifest.json`
-belong to release-please, and the SM generator reads the version out of the manifest, so a hand edit
-propagates into generated files silently. Force a version with a `Release-As: X.Y.Z` commit footer.
+belong to release-please, and the SM/Alloy variant generators read the version out of the manifest,
+so a hand edit propagates into generated files silently. Force a version with a `Release-As: X.Y.Z`
+commit footer. Start brand-new Apps at `0.0.0` (unpublished bootstrap sentinel in
+`scripts/app_version_changed.py`) with a 0-byte `CHANGELOG.md`, then dispatch `release.yaml` and
+merge the `0.1.0` release PR immediately.
 
 **MQTT health reporting is optional, default-on.** Native `mqtt_enabled` is passed as
 `REPORTER_MQTT_ENABLED` by each launcher; an absent key preserves existing installs. The SM launcher
@@ -168,3 +180,4 @@ file such as `ROADMAP.md` beside them.
 
 - `docs/maintainers.md` - read before creating, labelling or filtering an issue: the `unit:` label
   vocabulary and which prospective units ship from this repository.
+- `LOOP.md` - read at loop preparation: gates, mutexes, traps and queue rules for maintainer loops.

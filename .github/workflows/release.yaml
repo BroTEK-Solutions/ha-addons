@@ -3,46 +3,91 @@ name: Release Apps
 
 on:
   workflow_call:
+  schedule:
+    # Every 4 hours, 30 minutes after hwmon-kernels.yaml (17 */4 * * *), so
+    # kernel refreshes open their release PR promptly while ordinary main
+    # pushes do not churn open release PRs.
+    - cron: "47 */4 * * *"
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
   release:
     name: Update or publish App releases
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      # Reusable workflows inherit the caller's github.event_name (`push` when
+      # builder.yaml invokes release.yaml via workflow_call, vs `schedule` or
+      # `workflow_dispatch` on direct triggers; this workflow has no `on: push`
+      # trigger). Give each publish call its own group so a scheduled or manual
+      # PR refresh can never evict a queued tagging job.
+      group: ${{ github.event_name == 'push' && format('release-please-publish-{0}', github.run_id) || 'release-please-refresh' }}
+      cancel-in-progress: false
     permissions:
+      actions: read # Inspect in-flight Build Apps runs for back-to-back or stuck releases.
+      contents: read # Checkout gate script and read merged PR App metadata.
       id-token: write # Required for GitHub App workload federation OIDC token exchange.
+      packages: read # Verify published GHCR manifests before tagging.
+      pull-requests: read # Query merged autorelease: pending PRs and changed files.
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: rknightion/.github/.github/actions/setup-uv@2c56e93b254454384570534dd09ee84ce91efa2b # v1.52.2
+
+      - name: Check pending release state
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ github.event_name == 'push' && 'publish' || 'refresh-prs' }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          uv run --locked python scripts/check_pending_releases.py \
+            --mode "$MODE" \
+            --repo "$REPO" \
+            --current-run-id "$CURRENT_RUN_ID"
+
       # No release credential is stored in this repository. The job exchanges its
       # GitHub OIDC token directly with the organisation's private GitHub App
       # (workload federation) for a short-lived installation token scoped to this
       # repository alone, which the action revokes when the job ends.
       - name: Mint a scoped release token
         id: app-token
+        if: steps.gate.outputs.run_release_please == 'true'
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           permission-contents: write
           permission-pull-requests: write
 
-      - name: Update release PR or publish releases
+      - name: Update release PRs or publish releases
+        if: steps.gate.outputs.run_release_please == 'true'
         uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
           token: ${{ steps.app-token.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
           target-branch: main
+          skip-github-release: ${{ github.event_name != 'push' }}
+          skip-github-pull-request: ${{ github.event_name == 'push' }}
 
-      # Hardware Sensor Drivers has its own release PR (separate-pull-requests in
-      # release-please-config.json). When the only file under hwmon_drivers/
-      # changed since its last release is kernels.json, and every changelog
-      # entry is the scheduled kernel refresh (hwmon-kernels.yaml), it merges
-      # itself once its required checks pass, so a new Home Assistant OS release
-      # reaches users without waiting for a maintainer. The file check matters:
-      # chore, ci and build commits are released without a changelog line.
-      # Anything else turns auto-merge off and waits for review.
+      # Hardware Sensor Drivers ships via its own release PR. When the only file
+      # under hwmon_drivers/ changed since its last release is kernels.json, and
+      # every changelog entry is the scheduled kernel refresh
+      # (hwmon-kernels.yaml), it merges itself once its required checks pass, so
+      # a new Home Assistant OS release reaches users without waiting for a
+      # maintainer. The file check matters: chore, ci and build commits are
+      # released without a changelog line. Anything else turns auto-merge off
+      # and waits for review.
       - name: Auto-merge a kernel-refresh-only Hardware Sensor Drivers release
+        if: github.event_name != 'push' && steps.gate.outputs.run_release_please == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           BRANCH: release-please--branches--main--components--hwmon-drivers

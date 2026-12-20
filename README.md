@@ -23,10 +23,13 @@ Each App has its own configuration and operational documentation in its director
 
 ## Releases
 
-Apps are versioned independently through Release Please. A successful merge to `main` updates one
-generated release PR with the versions and changelogs for only the Apps that changed. Merging that
-release PR publishes the new signed multi-architecture images before creating the corresponding Git
-tags and GitHub Releases:
+Apps are versioned and shipped independently through Release Please. Each App gets its own
+generated release PR (`chore(main): release <component> <version>`) with its own version bump and
+changelog. Release PRs are opened and refreshed on a 4-hourly schedule (`47 */4 * * *`) or on
+demand via manual dispatch of **Release Apps** (`gh workflow run release.yaml`), rather than on
+every `main` push. Merging a release PR publishes the new signed multi-architecture images first,
+verifies every pending release's GHCR manifest and declared architectures, and then creates the
+corresponding Git tag and GitHub Release:
 
 - Alloy: `alloy-vX.Y.Z`
 - Alloy with host processes: `alloy-host-vX.Y.Z`
@@ -51,10 +54,15 @@ then run `just gen`; `just gen-check` rejects drift.
 Use Conventional Commits for App changes. `feat` selects a minor release, fixes and other
 non-breaking changes select a patch release, and a `!` or `BREAKING CHANGE` footer selects a major
 release. When a pull request will be squash-merged, its title must carry the Conventional Commit
-prefix because it becomes the commit subject on `main`.
+prefix because it becomes the commit subject on `main`. Commits that touch only an App's `tests/`
+directory are excluded from Release Please attribution.
 
 Do not edit an App version manually. The generated release PR updates both `config.yaml` and
 `.release-please-manifest.json`; bypassing it can publish an image without matching release state.
+When onboarding a brand-new App, start `config.yaml` and `.release-please-manifest.json` at
+`version: 0.0.0` with an empty (0-byte) `CHANGELOG.md` - `0.0.0` is never published to GHCR - then
+immediately dispatch **Release Apps** (`gh workflow run release.yaml`) and merge the generated
+`0.1.0` release PR so the initial image, Git tag, GitHub Release and changelog ship together.
 Merging ordinary App code builds and tests the image but does not replace an existing stable tag.
 Manual runs of the Builder workflow also build without publishing. To force an exact version, use a
 `Release-As: X.Y.Z` footer on the relevant App commit and merge the resulting release PR normally.
@@ -62,7 +70,8 @@ Manual runs of the Builder workflow also build without publishing. To force an e
 Main runs share a publication queue that retains running and pending runs; a following tracker-only
 push cannot cancel a version-changing build. PR checks still cancel superseded checks on the same PR.
 GitHub's queue holds up to 100 pending runs; overflow, manual cancellation, or a failed build still
-requires explicit recovery.
+requires explicit recovery. If a release build fails before pushing to GHCR, scheduled PR refreshes
+fail loudly rather than tagging an unpublished version or silently stalling.
 
 To recover a missed version, find the original **Build Apps** push run for the merged release PR.
 Confirm its commit is on `main` and its selected App versions are still the current intended versions

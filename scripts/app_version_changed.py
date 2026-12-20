@@ -9,6 +9,7 @@ import sys
 from pathlib import PurePosixPath
 
 CONFIG_FILENAMES = ("config.yaml", "config.yml", "config.json")
+BOOTSTRAP_VERSION = "0.0.0"
 YAML_VERSION = re.compile(r"^version\s*:\s*(?P<value>[^#]*?)(?:\s+#.*)?$")
 
 
@@ -95,7 +96,8 @@ def main(arguments: list[str]) -> int:
     base, head, app = arguments
     old_version = config_version(base, app, required=False)
     new_version = config_version(head, app, required=True)
-    print("true" if old_version != new_version else "false")
+    changed = new_version != BOOTSTRAP_VERSION and old_version != new_version
+    print("true" if changed else "false")
     return 0
 
 

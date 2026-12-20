@@ -141,12 +141,8 @@ def validate(typ: object, value: object) -> object:
 
 
 def valid_schema(typ: object) -> bool:
-    return (
-        isinstance(typ, list)
-        and len(typ) == 1
-        and valid_schema(typ[0])
-        or isinstance(typ, str)
-        and RE_SCHEMA_ELEMENT.match(typ) is not None
+    return (isinstance(typ, list) and len(typ) == 1 and valid_schema(typ[0])) or (
+        isinstance(typ, str) and RE_SCHEMA_ELEMENT.match(typ) is not None
     )
 
 

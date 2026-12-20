@@ -2,12 +2,14 @@
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
   "include-component-in-tag": true,
   "include-v-in-tag": true,
-  "separate-pull-requests": false,
+  "separate-pull-requests": true,
+  "initial-version": "0.1.0",
   "packages": {
     "alloy": {
       "component": "alloy",
       "package-name": "alloy",
       "release-type": "simple",
+      "exclude-paths": ["alloy/tests"],
       "extra-files": [
         {
           "type": "yaml",
@@ -31,6 +33,7 @@
       "component": "grafana-pdc",
       "package-name": "grafana-pdc",
       "release-type": "simple",
+      "exclude-paths": ["grafana_pdc/tests"],
       "extra-files": [
         {
           "type": "yaml",
@@ -65,19 +68,20 @@
       "component": "hwmon-drivers",
       "package-name": "hwmon-drivers",
       "release-type": "simple",
+      "exclude-paths": ["hwmon_drivers/tests"],
       "extra-files": [
         {
           "type": "yaml",
           "path": "config.yaml",
           "jsonpath": "$.version"
         }
-      ],
-      "separate-pull-requests": true
+      ]
     },
     "smartctl_exporter": {
       "component": "smartctl-exporter",
       "package-name": "smartctl-exporter",
       "release-type": "simple",
+      "exclude-paths": ["smartctl_exporter/tests"],
       "extra-files": [
         {
           "type": "yaml",

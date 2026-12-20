@@ -11,8 +11,9 @@ facts is edited here; changes to the rest go to that repository.
 ## This repository
 
 <!-- vended:repo-facts:begin -->
-ha-addons builds Home Assistant Apps (add-ons): Alloy, Grafana PDC and the two Grafana Synthetic
-Monitoring variants. `just setup` downloads Go module dependencies and expects Go, Node.js, `uv`,
+ha-addons builds Home Assistant Apps (add-ons): Grafana Alloy (standard and host variants),
+Grafana PDC, the two Grafana Synthetic Monitoring variants, Hardware Monitor Drivers and S.M.A.R.T.
+Disk Health Exporter. `just setup` downloads Go module dependencies and expects Go, Node.js, `uv`,
 `gofmt` and `shellcheck` on the machine. `uv` selects Python 3.15 and installs the pinned tools from
 the project lock. `just --list` shows every task.
 
@@ -21,8 +22,9 @@ the project lock. `just --list` shows every task.
 a Linux Docker daemon, an enforcing AppArmor host and passwordless `sudo`, and pull request CI runs them, so
 you may leave them to CI; say in the pull request which you ran.
 
-The two Synthetic Monitoring Apps (`grafana_sm/`, `grafana_sm_browser/`) are generated from
-`synthetic_monitoring_shared/`: change the shared source and run `just gen`, never edit a variant by hand.
+`alloy_host/` (from `alloy/` + `alloy_host_overlay/`), `grafana_sm/` and `grafana_sm_browser/`
+(from `synthetic_monitoring_shared/`), and each App's `reporter/` copy (from `shared/reporter/`) are
+generated: change the shared source and run `just gen`, never edit generated copies by hand.
 Release versions (`config.yaml` `version:` and `.release-please-manifest.json`) belong to release-please.
 The docs are the root `README.md` and each App's own `DOCS.md`; maintainer notes are in `docs/maintainers.md`.
 <!-- vended:repo-facts:end -->

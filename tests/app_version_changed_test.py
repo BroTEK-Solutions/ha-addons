@@ -115,6 +115,39 @@ class AppVersionChangedTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "true\n")
 
+    def test_reports_false_for_a_new_app_at_bootstrap_version(self) -> None:
+        self.repository.write("README.md", "repository\n")
+        base = self.repository.commit("initial")
+        self.repository.write("example/config.yaml", 'version: "0.0.0"\n')
+        head = self.repository.commit("add unreleased app")
+
+        result = self.repository.detect(base, head)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "false\n")
+
+    def test_reports_true_when_bootstrapping_from_zero_to_initial_release(self) -> None:
+        self.repository.write("example/config.yaml", "version: 0.0.0\n")
+        base = self.repository.commit("add unreleased app")
+        self.repository.write("example/config.yaml", "version: 0.1.0\n")
+        head = self.repository.commit("initial release")
+
+        result = self.repository.detect(base, head)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "true\n")
+
+    def test_reports_false_when_version_returns_to_bootstrap_sentinel(self) -> None:
+        self.repository.write("example/config.yaml", "version: 0.1.0\n")
+        base = self.repository.commit("released app")
+        self.repository.write("example/config.yaml", "version: 0.0.0\n")
+        head = self.repository.commit("reset to bootstrap")
+
+        result = self.repository.detect(base, head)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "false\n")
+
     def test_rejects_current_yaml_without_a_root_version(self) -> None:
         self.repository.write("example/config.yaml", 'version: "1.0.0"\n')
         base = self.repository.commit("initial")
