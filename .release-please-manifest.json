@@ -4,6 +4,6 @@
   "grafana_pdc": "1.3.2",
   "grafana_sm": "1.3.2",
   "grafana_sm_browser": "1.3.2",
-  "hwmon_drivers": "0.3.2",
+  "hwmon_drivers": "0.3.3",
   "smartctl_exporter": "0.1.0"
 }

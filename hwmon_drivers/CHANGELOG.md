@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.3](https://github.com/BroTEK-Solutions/ha-addons/compare/hwmon-drivers-v0.3.2...hwmon-drivers-v0.3.3) (2026-12-20)
+
+
+### Bug Fixes
+
+* **hwmon_drivers:** harden module build checks and config guard tests ([#420](https://github.com/BroTEK-Solutions/ha-addons/issues/420)) ([74f554a](https://github.com/BroTEK-Solutions/ha-addons/commit/74f554a2ef4d4f5f44720d2a772f42e44931bf71))
+
 ## [0.3.2](https://github.com/BroTEK-Solutions/ha-addons/compare/hwmon-drivers-v0.3.1...hwmon-drivers-v0.3.2) (2026-12-19)
 
 
