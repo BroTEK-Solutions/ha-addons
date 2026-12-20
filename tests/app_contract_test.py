@@ -57,6 +57,16 @@ REQUIRED_OCI_LABELS = (
 # which would only add noise to the operational documentation.
 DOCUMENTATION_EXEMPT: dict[str, set[str]] = {}
 
+# Every App that ships the generated Go MQTT reporter, mapped to the sole
+# entity-specification file allowed in its reporter/ build context.
+REPORTER_SPECS: dict[str, str] = {
+    "alloy": "spec_alloy.go",
+    "alloy_host": "spec_alloy.go",
+    "grafana_pdc": "spec_grafana_pdc.go",
+    "grafana_sm": "spec_grafana_sm.go",
+    "grafana_sm_browser": "spec_grafana_sm.go",
+    "smartctl_exporter": "spec_smartctl_exporter.go",
+}
 FAILURES: list[str] = []
 
 
@@ -153,6 +163,27 @@ def check_dockerfile(slug: str, app_dir: Path) -> None:
         check(label in dockerfile, f"{slug}: Dockerfile must set OCI label {label}")
 
 
+def check_reporter_spec_isolation() -> None:
+    for slug, expected_spec in REPORTER_SPECS.items():
+        reporter_dir = REPOSITORY_ROOT / slug / "reporter"
+        check(reporter_dir.is_dir(), f"{slug}: reporter directory is missing")
+        if not reporter_dir.is_dir():
+            continue
+        check(
+            (reporter_dir / "registry.go").is_file(),
+            f"{slug}: reporter/registry.go is missing",
+        )
+        check(
+            not (reporter_dir / "specs.go").exists(),
+            f"{slug}: legacy monolithic reporter/specs.go must not exist",
+        )
+        spec_files = sorted(path.name for path in reporter_dir.glob("spec_*.go"))
+        check(
+            spec_files == [expected_spec],
+            f"{slug}: reporter/ must contain only [{expected_spec!r}], found {spec_files!r}",
+        )
+
+
 def main() -> None:
     for slug in APPS:
         app_dir = REPOSITORY_ROOT / slug
@@ -164,6 +195,7 @@ def main() -> None:
         check_metadata(slug, app_dir, config)
         check_options_documented(slug, app_dir, config)
         check_dockerfile(slug, app_dir)
+    check_reporter_spec_isolation()
 
     if FAILURES:
         print("FAIL: the App contract is not satisfied", file=sys.stderr)

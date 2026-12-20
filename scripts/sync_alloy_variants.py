@@ -124,7 +124,7 @@ SUBSTITUTIONS: dict[str, list[tuple[str, str, int]]] = {
             1,
         ),
     ],
-    "reporter/specs.go": [
+    "reporter/spec_alloy.go": [
         (*ALLOY_URL, 1),
     ],
     "Dockerfile": [
@@ -266,7 +266,7 @@ ISOLATION_ALLOWLIST: dict[str, tuple[re.Pattern[str], ...]] = {
     ),
     "DOCS.md": (re.compile(r"\(`alloy_host` here, `alloy` in the"),),
     "reporter/publish.go": (re.compile(r'discoveryPrefix = "homeassistant"'),),
-    "reporter/specs.go": (re.compile(r'case "alloy":'),),
+    "reporter/spec_alloy.go": (re.compile(r'registerApp\("alloy",'),),
     "rootfs/etc/s6-overlay/s6-rc.d/alloy-reporter/run": (re.compile(r"^REPORTER_APP=alloy$"),),
     "rootfs/etc/s6-overlay/s6-rc.d/init-alloy/run": (
         re.compile(

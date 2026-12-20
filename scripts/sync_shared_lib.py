@@ -18,19 +18,21 @@ SOURCE = ROOT / "shared" / "lib" / "ha-validate.sh"
 DESTINATION = Path("rootfs/usr/share/ha-lib/ha-validate.sh")
 CONSUMERS = ("alloy", "grafana_pdc")
 
-# The MQTT reporter is a Go module rather than a shell library, so it is copied
-# verbatim into every App that publishes Home Assistant entities. Tests stay in
-# the source tree: they are run once from shared/reporter and would only add
-# weight to four build contexts.
+# The MQTT reporter is a Go module rather than a shell library, so its generic
+# runtime is copied into every App that publishes Home Assistant entities along
+# with only that App's own entity specification file (spec_*.go). Isolating
+# specs prevents adding or changing one App's MQTT entities from modifying
+# sibling Apps' build contexts and triggering unintended releases. Tests stay in
+# the source tree: they run once from shared/reporter.
 REPORTER_SOURCE = ROOT / "shared" / "reporter"
 REPORTER_DESTINATION = Path("reporter")
-REPORTER_CONSUMERS = (
-    "alloy",
-    "grafana_pdc",
-    "grafana_sm",
-    "grafana_sm_browser",
-    "smartctl_exporter",
-)
+REPORTER_CONSUMERS: dict[str, str] = {
+    "alloy": "spec_alloy.go",
+    "grafana_pdc": "spec_grafana_pdc.go",
+    "grafana_sm": "spec_grafana_sm.go",
+    "grafana_sm_browser": "spec_grafana_sm.go",
+    "smartctl_exporter": "spec_smartctl_exporter.go",
+}
 
 BANNER = (
     "# GENERATED FILE - DO NOT EDIT.\n# Source: shared/lib/ha-validate.sh\n# Regenerate: just gen\n"
@@ -61,8 +63,10 @@ def reporter_body(source: Path) -> bytes:
     return marker.encode() + source.read_bytes()
 
 
-def reporter_files() -> dict[Path, bytes]:
-    """The reporter sources each consuming App needs in its build context."""
+def reporter_files(spec_filename: str) -> dict[Path, bytes]:
+    """The reporter sources one consuming App needs in its build context."""
+    if not (REPORTER_SOURCE / spec_filename).is_file():
+        raise FileNotFoundError(f"Missing reporter specification {REPORTER_SOURCE / spec_filename}")
     result: dict[Path, bytes] = {}
     for source in sorted(REPORTER_SOURCE.iterdir()):
         if not source.is_file() or source.name.endswith("_test.go"):
@@ -70,6 +74,8 @@ def reporter_files() -> dict[Path, bytes]:
         # Only module sources travel. Anything else in the directory is a local
         # build artifact and must never reach an image build context.
         if source.name not in {"go.mod", "go.sum"} and source.suffix != ".go":
+            continue
+        if source.name.startswith("spec_") and source.name != spec_filename:
             continue
         result[REPORTER_DESTINATION / source.name] = reporter_body(source)
     return result
@@ -87,8 +93,8 @@ def synchronize(check: bool) -> int:
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(content)
 
-    reporter = reporter_files()
-    for slug in REPORTER_CONSUMERS:
+    for slug, spec_filename in REPORTER_CONSUMERS.items():
+        reporter = reporter_files(spec_filename)
         expected_paths = {ROOT / slug / relative for relative in reporter}
         for relative, body in reporter.items():
             destination = ROOT / slug / relative
