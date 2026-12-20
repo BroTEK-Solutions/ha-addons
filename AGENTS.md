@@ -36,6 +36,13 @@ local gates and landing exceptions. In a maintainer's run, follow `LOOP.md`.
 See [Contributing](CONTRIBUTING.md) for claims and review, and `.github/docs-style.md` for docs.
 Use only relevant skills in `.agents/skills/`. Apply `repo-conventions` over upstream advice,
 including test order and compatibility. For `review` or `code-review` use `pre-pr-review`.
+
+### Python
+
+Use the locked toolchain. Keep local rules outside the shared Ruff base. Name the rule and reason
+for any waiver. Avoid bulk unsafe fixes. Keep exception handling specific and test the error path.
+See the [Python standard](https://github.com/rknightion/.github/blob/main/docs/python-standard.md)
+for recipes, CI and examples.
 <!-- END vended: rknightion/.github -->
 
 ## Task interface
