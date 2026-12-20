@@ -19,10 +19,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
-      # Post-publish tagging runs inside builder.yaml's `app-publication`
-      # (`queue: max`) domain; give each workflow_call run its own group so a
-      # scheduled or manual PR refresh can never evict a queued tagging job.
-      group: ${{ github.event_name == 'workflow_call' && format('release-please-publish-{0}', github.run_id) || 'release-please-refresh' }}
+      # Reusable workflows inherit the caller's github.event_name (`push` when
+      # builder.yaml invokes release.yaml via workflow_call, vs `schedule` or
+      # `workflow_dispatch` on direct triggers; this workflow has no `on: push`
+      # trigger). Give each publish call its own group so a scheduled or manual
+      # PR refresh can never evict a queued tagging job.
+      group: ${{ github.event_name == 'push' && format('release-please-publish-{0}', github.run_id) || 'release-please-refresh' }}
       cancel-in-progress: false
     permissions:
       actions: read # Inspect in-flight Build Apps runs for back-to-back or stuck releases.
@@ -43,7 +45,7 @@ jobs:
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
-          MODE: ${{ github.event_name == 'workflow_call' && 'publish' || 'refresh-prs' }}
+          MODE: ${{ github.event_name == 'push' && 'publish' || 'refresh-prs' }}
           CURRENT_RUN_ID: ${{ github.run_id }}
           REPO: ${{ github.repository }}
         run: |
@@ -73,8 +75,8 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
           target-branch: main
-          skip-github-release: ${{ github.event_name != 'workflow_call' }}
-          skip-github-pull-request: ${{ github.event_name == 'workflow_call' }}
+          skip-github-release: ${{ github.event_name != 'push' }}
+          skip-github-pull-request: ${{ github.event_name == 'push' }}
 
       # Hardware Sensor Drivers ships via its own release PR. When the only file
       # under hwmon_drivers/ changed since its last release is kernels.json, and
@@ -85,7 +87,7 @@ jobs:
       # released without a changelog line. Anything else turns auto-merge off
       # and waits for review.
       - name: Auto-merge a kernel-refresh-only Hardware Sensor Drivers release
-        if: github.event_name != 'workflow_call' && steps.gate.outputs.run_release_please == 'true'
+        if: github.event_name != 'push' && steps.gate.outputs.run_release_please == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           BRANCH: release-please--branches--main--components--hwmon-drivers

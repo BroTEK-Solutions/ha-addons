@@ -72,12 +72,43 @@ class HttpResponse:
 
 
 Transport = Callable[[str, dict[str, str]], HttpResponse]
+MAX_PR_FILES_API_LIMIT = 3000
+
+
+class _CrossOriginAuthStrippingRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Strip Authorization headers whenever a redirect crosses scheme or authority."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is None:
+            return None
+        old_parsed = urllib.parse.urlsplit(req.full_url)
+        new_parsed = urllib.parse.urlsplit(redirected.full_url)
+        if (old_parsed.scheme.lower(), old_parsed.netloc.lower()) != (
+            new_parsed.scheme.lower(),
+            new_parsed.netloc.lower(),
+        ):
+            for key in list(redirected.headers):
+                if key.lower() == "authorization":
+                    del redirected.headers[key]
+            for key in list(redirected.unredirected_hdrs):
+                if key.lower() == "authorization":
+                    del redirected.unredirected_hdrs[key]
+        return redirected
+
+
+_HTTP_OPENER = urllib.request.build_opener(_CrossOriginAuthStrippingRedirectHandler())
+
+
+def escape_workflow_command(message: str) -> str:
+    """Escape characters that terminate or forge GitHub Actions workflow commands."""
+    return message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
 def default_transport(url: str, headers: dict[str, str]) -> HttpResponse:
     request = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(request, timeout=DEFAULT_HTTP_TIMEOUT_SECONDS) as response:
+        with _HTTP_OPENER.open(request, timeout=DEFAULT_HTTP_TIMEOUT_SECONDS) as response:
             return HttpResponse(
                 status=int(response.status),
                 headers={k.lower(): v for k, v in response.headers.items()},
@@ -99,6 +130,7 @@ class PendingReleasePR:
     number: int
     title: str
     merge_commit_sha: str
+    changed_files: int | None = None
 
 
 @dataclass(frozen=True)
@@ -171,11 +203,14 @@ def list_merged_pending_prs(
         merge_sha = pr_data.get("merge_commit_sha")
         if not isinstance(merge_sha, str) or not merge_sha:
             raise ReleaseGateError(f"Merged release PR #{number} is missing merge_commit_sha")
+        changed_files_raw = pr_data.get("changed_files")
+        changed_files = changed_files_raw if isinstance(changed_files_raw, int) else None
         merged.append(
             PendingReleasePR(
                 number=number,
                 title=str(pr_data.get("title") or ""),
                 merge_commit_sha=merge_sha,
+                changed_files=changed_files,
             )
         )
     return merged
@@ -221,6 +256,11 @@ def targets_for_pr(
     token: str,
     api_base: str = "https://api.github.com",
 ) -> list[AppTarget]:
+    if pr.changed_files is not None and pr.changed_files > MAX_PR_FILES_API_LIMIT:
+        raise ReleaseGateError(
+            f"Merged release PR #{pr.number} reports {pr.changed_files} changed files "
+            f"(exceeds GitHub's {MAX_PR_FILES_API_LIMIT}-file API cap); refusing incomplete target scan"
+        )
     files = github_get_paginated(
         transport,
         f"{api_base}/repos/{repo}/pulls/{pr.number}/files?per_page=100",
@@ -457,10 +497,11 @@ def evaluate_gate(
                 f"run: {summary}. Recover the failed publication run before refreshing release PRs."
             )
         summary = ", ".join(f"#{pr.number}" for pr in active)
-        messages.append(
-            f"::notice::Deferring release PR refresh while merged release PR(s) {summary} "
+        notice = escape_workflow_command(
+            f"Deferring release PR refresh while merged release PR(s) {summary} "
             "are still publishing on main."
         )
+        messages.append(f"::notice::{notice}")
         return False, messages
 
     if mode != "publish":
@@ -517,10 +558,11 @@ def evaluate_gate(
             "Rerun the failed Build Apps push run before tagging."
         )
 
-    messages.append(
-        "::notice::Deferring release tagging to the in-flight Build Apps push run while "
+    notice = escape_workflow_command(
+        "Deferring release tagging to the in-flight Build Apps push run while "
         f"merged PR(s) finish publishing: {', '.join(deferred)}"
     )
+    messages.append(f"::notice::{notice}")
     return False, messages
 
 
@@ -549,7 +591,7 @@ def main(argv: list[str] | None = None) -> int:
             current_run_id=args.current_run_id,
         )
     except ReleaseGateError as error:
-        print(f"::error::{error}", file=sys.stderr)
+        print(f"::error::{escape_workflow_command(str(error))}", file=sys.stderr)
         return 1
 
     for message in messages:

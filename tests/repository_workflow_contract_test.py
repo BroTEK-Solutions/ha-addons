@@ -526,24 +526,75 @@ def main() -> None:
     for trigger in ("workflow_call", "schedule", "workflow_dispatch"):
         if trigger not in release_triggers:
             fail(f"release workflow must declare {trigger} trigger")
-    release_concurrency = release_job.get("concurrency") or {}
-    if release_concurrency.get(
-        "cancel-in-progress"
-    ) is not False or "release-please-refresh" not in str(release_concurrency.get("group", "")):
-        fail("release workflow must serialize refresh runs without cancelling queued publish runs")
-    for required in (
-        "workflow_call:",
-        "scripts/check_pending_releases.py",
-        "--current-run-id",
-        "steps.gate.outputs.run_release_please == 'true'",
-        "token: ${{ steps.app-token.outputs.token }}",
-        "config-file: release-please-config.json",
-        "manifest-file: .release-please-manifest.json",
-        "skip-github-release: ${{ github.event_name != 'workflow_call' }}",
-        "skip-github-pull-request: ${{ github.event_name == 'workflow_call' }}",
+    if "push" in release_triggers:
+        fail("release workflow must not declare a direct push trigger")
+    for bad_event_check in (
+        "github.event_name == 'workflow_call'",
+        "github.event_name != 'workflow_call'",
     ):
-        if required not in release_workflow:
-            fail(f"release workflow is missing required contract: {required}")
+        if bad_event_check in release_workflow:
+            fail(
+                "release workflow must detect reusable publish calls via inherited "
+                f"`github.event_name == 'push'`, not `{bad_event_check}`"
+            )
+    release_concurrency = release_job.get("concurrency") or {}
+    expected_release_group = (
+        "${{ github.event_name == 'push' && "
+        "format('release-please-publish-{0}', github.run_id) || 'release-please-refresh' }}"
+    )
+    if (
+        release_concurrency.get("cancel-in-progress") is not False
+        or release_concurrency.get("group") != expected_release_group
+    ):
+        fail(
+            "release workflow concurrency must isolate push-triggered publish calls per run_id "
+            "and serialize refresh runs without cancelling queued runs"
+        )
+    release_steps = release_job.get("steps") or []
+    gate_step = next((step for step in release_steps if step.get("id") == "gate"), None)
+    if (
+        gate_step is None
+        or (gate_step.get("env") or {}).get("MODE")
+        != "${{ github.event_name == 'push' && 'publish' || 'refresh-prs' }}"
+        or "scripts/check_pending_releases.py" not in str(gate_step.get("run", ""))
+        or "--current-run-id" not in str(gate_step.get("run", ""))
+    ):
+        fail("release workflow gate step must select publish on inherited push and pass run_id")
+    token_step = next((step for step in release_steps if step.get("id") == "app-token"), None)
+    if (
+        token_step is None
+        or token_step.get("if") != "steps.gate.outputs.run_release_please == 'true'"
+    ):
+        fail(
+            "release workflow must gate OIDC token minting on steps.gate.outputs.run_release_please"
+        )
+    rp_step = pinned_action(release_steps, "googleapis/release-please-action", "release.yaml")
+    rp_with = rp_step.get("with") or {}
+    if rp_step.get("if") != "steps.gate.outputs.run_release_please == 'true'":
+        fail("release-please step must be gated on steps.gate.outputs.run_release_please")
+    expected_rp_with = {
+        "token": "${{ steps.app-token.outputs.token }}",
+        "config-file": "release-please-config.json",
+        "manifest-file": ".release-please-manifest.json",
+        "target-branch": "main",
+        "skip-github-release": "${{ github.event_name != 'push' }}",
+        "skip-github-pull-request": "${{ github.event_name == 'push' }}",
+    }
+    for key, value in expected_rp_with.items():
+        if rp_with.get(key) != value:
+            fail(f"release-please step must set {key}: {value!r} (got {rp_with.get(key)!r})")
+    hwmon_automerge_step = next(
+        (step for step in release_steps if "Hardware Sensor Drivers" in str(step.get("name", ""))),
+        None,
+    )
+    if (
+        hwmon_automerge_step is None
+        or hwmon_automerge_step.get("if")
+        != "github.event_name != 'push' && steps.gate.outputs.run_release_please == 'true'"
+    ):
+        fail(
+            "hwmon_drivers auto-merge step must run only on non-push refresh runs when gate passes"
+        )
 
     if (
         "pull_request:" not in caller

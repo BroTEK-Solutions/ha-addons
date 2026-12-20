@@ -4,10 +4,17 @@ from __future__ import annotations
 
 import base64
 import importlib.util
+import io
 import json
+import os
 import sys
+import tempfile
 import unittest
+import urllib.request
+from contextlib import redirect_stderr, redirect_stdout
+from email.message import Message
 from pathlib import Path
+from unittest import mock
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPOSITORY_ROOT / "scripts" / "check_pending_releases.py"
@@ -441,6 +448,231 @@ class CheckPendingReleasesTest(unittest.TestCase):
                 retry_delay=0,
                 sleep=lambda _: None,
             )
+
+    def test_pagination_filters_non_prs_and_unmerged_closed_prs(self) -> None:
+        page2 = f"{ISSUES_URL}&page=2"
+        transport = StubTransport(
+            {
+                ISSUES_URL: json_response(
+                    [
+                        {"number": 600},
+                        {"number": 601, "pull_request": {}},
+                    ],
+                    headers={"link": f'<{page2}>; rel="next"'},
+                ),
+                page2: json_response([{"number": 602, "pull_request": {}}]),
+                f"https://api.github.com/repos/{REPO}/pulls/601": json_response(
+                    {"number": 601, "title": "closed unmerged", "merged_at": None}
+                ),
+                f"https://api.github.com/repos/{REPO}/pulls/602": json_response(
+                    {
+                        "number": 602,
+                        "title": "merged release",
+                        "merged_at": "2026-12-20T00:00:00Z",
+                        "merge_commit_sha": "sha602",
+                        "changed_files": 2,
+                    }
+                ),
+            }
+        )
+
+        prs = gate.list_merged_pending_prs(transport, REPO, "tok")
+        self.assertEqual(len(prs), 1)
+        self.assertEqual(prs[0].number, 602)
+        self.assertEqual(prs[0].changed_files, 2)
+
+    def test_publish_fails_closed_when_pr_changed_files_exceeds_api_cap(self) -> None:
+        transport = StubTransport(
+            {
+                ISSUES_URL: json_response([{"number": 603, "pull_request": {}}]),
+                f"https://api.github.com/repos/{REPO}/pulls/603": json_response(
+                    {
+                        "number": 603,
+                        "title": "giant release",
+                        "merged_at": "2026-12-20T00:00:00Z",
+                        "merge_commit_sha": "sha603",
+                        "changed_files": 3001,
+                    }
+                ),
+            }
+        )
+
+        with self.assertRaisesRegex(gate.ReleaseGateError, r"exceeds GitHub's 3000-file API cap"):
+            gate.evaluate_gate(
+                mode="publish",
+                repo=REPO,
+                token="tok",
+                current_run_id=7777,
+                transport=transport,
+                max_attempts=1,
+                retry_delay=0,
+                sleep=lambda _: None,
+            )
+
+    def test_publish_fails_loudly_when_one_pr_is_stuck_and_another_is_queued(self) -> None:
+        transport = StubTransport(
+            {
+                ISSUES_URL: json_response(
+                    [
+                        {"number": 610, "pull_request": {}},
+                        {"number": 611, "pull_request": {}},
+                    ]
+                ),
+                f"https://api.github.com/repos/{REPO}/pulls/610": json_response(
+                    {
+                        "number": 610,
+                        "title": "stuck alloy",
+                        "merged_at": "2026-12-20T00:00:00Z",
+                        "merge_commit_sha": "sha610",
+                    }
+                ),
+                f"https://api.github.com/repos/{REPO}/pulls/611": json_response(
+                    {
+                        "number": 611,
+                        "title": "queued pdc",
+                        "merged_at": "2026-12-20T00:00:30Z",
+                        "merge_commit_sha": "sha611",
+                    }
+                ),
+                f"https://api.github.com/repos/{REPO}/pulls/610/files?per_page=100": json_response(
+                    [{"filename": "alloy/config.yaml", "status": "modified"}]
+                ),
+                f"https://api.github.com/repos/{REPO}/pulls/611/files?per_page=100": json_response(
+                    [{"filename": "grafana_pdc/config.yaml", "status": "modified"}]
+                ),
+                f"https://api.github.com/repos/{REPO}/contents/alloy/config.yaml?ref=sha610": json_response(
+                    b64_yaml(
+                        "image: ghcr.io/brotek-solutions/app-alloy\nversion: 2.7.0\narch:\n  - amd64\n"
+                    )
+                ),
+                f"https://api.github.com/repos/{REPO}/contents/grafana_pdc/config.yaml?ref=sha611": json_response(
+                    b64_yaml(
+                        "image: ghcr.io/brotek-solutions/app-grafana-pdc\nversion: 1.3.3\narch:\n  - amd64\n"
+                    )
+                ),
+                "https://ghcr.io/token?service=ghcr.io&scope=repository:brotek-solutions/app-alloy:pull": json_response(
+                    {"token": "tok-alloy"}
+                ),
+                "https://ghcr.io/token?service=ghcr.io&scope=repository:brotek-solutions/app-grafana-pdc:pull": json_response(
+                    {"token": "tok-pdc"}
+                ),
+                "https://ghcr.io/v2/brotek-solutions/app-alloy/manifests/2.7.0": gate.HttpResponse(
+                    status=404, headers={}, body=b"not found"
+                ),
+                "https://ghcr.io/v2/brotek-solutions/app-grafana-pdc/manifests/1.3.3": gate.HttpResponse(
+                    status=404, headers={}, body=b"not found"
+                ),
+                f"https://api.github.com/repos/{REPO}/actions/workflows/builder.yaml/runs?head_sha=sha610&event=push&per_page=100": json_response(
+                    {"workflow_runs": [{"id": 7777, "status": "in_progress"}]}
+                ),
+                f"https://api.github.com/repos/{REPO}/actions/workflows/builder.yaml/runs?head_sha=sha611&event=push&per_page=100": json_response(
+                    {"workflow_runs": [{"id": 8888, "status": "queued"}]}
+                ),
+            }
+        )
+
+        with self.assertRaisesRegex(gate.ReleaseGateError, r"PR #610"):
+            gate.evaluate_gate(
+                mode="publish",
+                repo=REPO,
+                token="tok",
+                current_run_id=7777,
+                transport=transport,
+                max_attempts=1,
+                retry_delay=0,
+                sleep=lambda _: None,
+            )
+
+    def test_ghcr_unauthorized_manifest_fails_closed(self) -> None:
+        transport = StubTransport(
+            {
+                "https://ghcr.io/token?service=ghcr.io&scope=repository:brotek-solutions/app-alloy:pull": json_response(
+                    {"token": "tok-alloy"}
+                ),
+                "https://ghcr.io/v2/brotek-solutions/app-alloy/manifests/2.7.0": gate.HttpResponse(
+                    status=403, headers={}, body=b"denied"
+                ),
+            }
+        )
+        target = gate.AppTarget(
+            app="alloy",
+            image="ghcr.io/brotek-solutions/app-alloy",
+            registry_repo="brotek-solutions/app-alloy",
+            version="2.7.0",
+            oci_arches=frozenset({"amd64"}),
+        )
+        with self.assertRaisesRegex(gate.ReleaseGateError, r"HTTP 403"):
+            gate.inspect_ghcr_arches(transport, target, "tok")
+
+    def test_cross_origin_redirect_strips_authorization_header(self) -> None:
+        handler = gate._CrossOriginAuthStrippingRedirectHandler()
+        req = urllib.request.Request(
+            "https://ghcr.io/v2/brotek-solutions/app-hwmon-drivers/blobs/sha256:abc",
+            headers={"Authorization": "Bearer secret-token", "Accept": "application/json"},
+        )
+        headers = Message()
+        cross = handler.redirect_request(
+            req,
+            io.BytesIO(),
+            307,
+            "Temporary Redirect",
+            headers,
+            "https://pkg-containers.githubusercontent.com/blobs/sha256:abc",
+        )
+        assert cross is not None
+        self.assertNotIn("Authorization", cross.headers)
+        self.assertNotIn("Authorization", cross.unredirected_hdrs)
+        self.assertEqual(cross.headers.get("Accept"), "application/json")
+
+        same = handler.redirect_request(
+            req,
+            io.BytesIO(),
+            307,
+            "Temporary Redirect",
+            headers,
+            "https://ghcr.io/v2/brotek-solutions/app-hwmon-drivers/blobs/sha256:def",
+        )
+        assert same is not None
+        self.assertEqual(same.headers.get("Authorization"), "Bearer secret-token")
+
+    def test_main_writes_github_output_and_escapes_workflow_commands(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            output_file = Path(tmpdir) / "github_output"
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+            with (
+                mock.patch.dict(
+                    os.environ, {"GH_TOKEN": "tok", "GITHUB_OUTPUT": str(output_file)}, clear=False
+                ),
+                mock.patch.object(
+                    gate, "evaluate_gate", return_value=(True, ["Verified all releases"])
+                ),
+                redirect_stdout(stdout),
+                redirect_stderr(stderr),
+            ):
+                rc = gate.main(["--mode", "publish", "--repo", REPO, "--current-run-id", "7777"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(output_file.read_text(encoding="utf-8"), "run_release_please=true\n")
+            self.assertIn("Verified all releases", stdout.getvalue())
+
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"GH_TOKEN": "tok"}, clear=False),
+            mock.patch.object(
+                gate,
+                "evaluate_gate",
+                side_effect=gate.ReleaseGateError("100% failed\r\n::set-output name=x::y"),
+            ),
+            redirect_stdout(stdout),
+            redirect_stderr(stderr),
+        ):
+            rc = gate.main(["--mode", "publish", "--repo", REPO, "--current-run-id", "7777"])
+        self.assertEqual(rc, 1)
+        self.assertEqual(
+            stderr.getvalue().strip(),
+            "::error::100%25 failed%0D%0A::set-output name=x::y",
+        )
 
 
 if __name__ == "__main__":
