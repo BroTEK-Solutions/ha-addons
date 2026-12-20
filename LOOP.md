@@ -28,12 +28,16 @@ The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (mainta
 
 ## Traps
 
-- Three independent work units, not four: `alloy/`, `grafana_pdc/` and
-  `synthetic_monitoring_shared/`. `grafana_sm/` and `grafana_sm_browser/` are generated build
-  output and never a lane. Generated, never edit in a variant: `config.yaml`, `DOCS.md`,
-  `README.md`, `translations/en.yaml`, `launcher/go.mod`, `launcher/main.go`, `icon.png`,
-  `logo.png`. Variant-owned: `Dockerfile` and `CHANGELOG.md`; the two Dockerfiles stay equivalent
-  outside image, identity and entrypoint, so an edit to one is usually an edit to both.
+- Five independent App units ship seven Apps: `alloy/` (generates `alloy_host/`), `grafana_pdc/`,
+  `hwmon_drivers/`, `synthetic_monitoring_shared/` (generates `grafana_sm/` and
+  `grafana_sm_browser/`), and `smartctl_exporter/`. Generated variants (`alloy_host/`,
+  `grafana_sm/`, `grafana_sm_browser/`) are build output and never a lane of their own.
+  Generated, never edit in a variant: `config.yaml`, `DOCS.md`, `README.md`, `translations/en.yaml`,
+  `launcher/go.mod`, `launcher/main.go`, `reporter/`, `icon.png`, `logo.png`. Variant-owned:
+  `CHANGELOG.md` (and `Dockerfile` on the two Synthetic Monitoring variants, which stay equivalent
+  outside image, identity and entrypoint, so an edit to one is usually an edit to both).
+- `shared/reporter/` syncs into all six reporter-bearing Apps via `just gen`, copying only each
+  App's own `spec_<app>.go` into its `<app>/reporter/` copy.
 - `main_test.go` is excluded from the variant copy, so `go test ./...` inside `grafana_sm/` or
   `grafana_sm_browser/` passes vacuously. The launcher is tested from `synthetic_monitoring_shared/launcher`.
 - `.release-please-manifest.json` and every App `config.yaml` `version:` belong to release-please,

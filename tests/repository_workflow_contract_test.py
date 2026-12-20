@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import itertools
 import json
 import os
 import re
@@ -144,7 +145,7 @@ def check_app_lint_results(steps: list[dict]) -> None:
     # Execute the shipped aggregation script. Two failures must both be reported;
     # a skipped linter must not accidentally turn an incomplete run green.
     cases = (
-        ({app: "success" for app in apps}, True),
+        (dict.fromkeys(apps, "success"), True),
         ({app: "failure" if app in {"alloy", "grafana_pdc"} else "success" for app in apps}, False),
         ({app: "skipped" if app == "grafana_sm" else "success" for app in apps}, False),
     )
@@ -190,18 +191,25 @@ def check_required_job_outcomes(jobs: dict, prerequisites: set[str]) -> None:
     successful: dict[str, dict[str, str | dict[str, str]]] = {
         name: {"result": "success"} for name in prerequisites
     }
-    successful["init"]["outputs"] = {"changed": "true"}
+    successful["init"]["outputs"] = {"changed": "true", "published": "false"}
     pull_request_only = {"privacy-sweep", "backlog-freeze"}
     # Each case is (needs, event name, expected success).
     cases = [(successful, "pull_request", True), (successful, "push", True)]
 
-    def changed_case(job: str, result: str, changed: str = "true") -> dict:
+    def changed_case(
+        job: str,
+        result: str,
+        changed: str = "true",
+        published: str = "false",
+    ) -> dict:
         case = json.loads(json.dumps(successful))
         case[job]["result"] = result
         case["init"]["outputs"]["changed"] = changed
+        case["init"]["outputs"]["published"] = published
         return case
 
     cases.append((changed_case("build-app", "skipped", "false"), "push", True))
+    cases.append((changed_case("build-app", "success", "true", "true"), "push", True))
     for job in prerequisites:
         for result in ("skipped", "failure", "cancelled"):
             for event in ("pull_request", "push"):
@@ -213,6 +221,8 @@ def check_required_job_outcomes(jobs: dict, prerequisites: set[str]) -> None:
     for changed in ("", "unknown"):
         cases.append((changed_case("build-app", "success", changed), "push", False))
         cases.append((changed_case("build-app", "skipped", changed), "push", False))
+    for published in ("", "unknown"):
+        cases.append((changed_case("build-app", "success", "true", published), "push", False))
     cases.append((changed_case("init", "skipped", "false"), "push", False))
     for needs, event, success in cases:
         result = subprocess.run(
@@ -341,11 +351,14 @@ def check_queued_publication_selection(caller: dict) -> None:
                 fail(f"queued App selection failed: {result.stderr}")
             values = dict(line.split("=", 1) for line in output.read_text().splitlines())
             if publish:
-                if values.get("changed") != "true" or json.loads(
-                    values.get("changed_apps", "[]")
-                ) != [{"app": "example", "publish": True}]:
+                if (
+                    values.get("changed") != "true"
+                    or values.get("published") != "true"
+                    or json.loads(values.get("changed_apps", "[]"))
+                    != [{"app": "example", "publish": True}]
+                ):
                     fail("a queued version-changing push lost its required image publication")
-            elif values.get("changed") != "false":
+            elif values.get("changed") != "false" or values.get("published") != "false":
                 fail("a following tracker push must not independently republish a stable version")
             base = head
     finally:
@@ -397,30 +410,36 @@ def main() -> None:
             "smartctl_exporter",
         )
     }
-    if release_manifest != expected_versions:
+    # Separate per-App release PRs modify .release-please-manifest.json
+    # independently, so non-package +FILLER sentinel keys separate adjacent
+    # real entries and prevent Git 3-way merge conflicts.
+    manifest_keys = list(release_manifest.keys())
+    real_manifest = {
+        key: value for key, value in release_manifest.items() if not key.endswith("+FILLER")
+    }
+    filler_manifest = {
+        key: value for key, value in release_manifest.items() if key.endswith("+FILLER")
+    }
+    if real_manifest != expected_versions:
         fail("Release Please manifest versions must match the published App metadata")
+    if any(value != "0.0.0" for value in filler_manifest.values()):
+        fail("manifest +FILLER sentinel entries must stay pinned to 0.0.0")
+    for previous, current in itertools.pairwise(manifest_keys):
+        if not previous.endswith("+FILLER") and not current.endswith("+FILLER"):
+            fail(
+                f"adjacent real Apps {previous!r} and {current!r} in .release-please-manifest.json "
+                "must be separated by a +FILLER entry to avoid parallel release PR merge conflicts"
+            )
     if release_config.get("include-component-in-tag") is not True:
         fail("per-App Git tags must include the component name")
     if release_config.get("include-v-in-tag") is not True:
         fail("per-App Git tags must retain the conventional v prefix")
-    if release_config.get("separate-pull-requests") is not False:
-        fail("the independent App releases must share one release PR")
-    # Hardware Sensor Drivers alone gets its own release PR, so a kernel-refresh
-    # release can merge itself without waiting behind the other Apps.
-    separate = {
-        app
-        for app, package in release_config.get("packages", {}).items()
-        if package.get("separate-pull-requests") is True
-    }
-    if separate != {"hwmon_drivers"}:
-        fail("only hwmon_drivers may have its own release PR")
+    if release_config.get("separate-pull-requests") is not True:
+        fail("each App must ship via its own independent release PR")
+    if release_config.get("initial-version") != "0.1.0":
+        fail("new Apps must default to initial-version 0.1.0 so 0.0.0 bootstraps cleanly")
     if "release-please--branches--main--components--hwmon-drivers" not in release_workflow:
         fail("the release workflow must auto-merge kernel-refresh-only hwmon_drivers releases")
-    if release_config.get("group-pull-request-title-pattern") not in (
-        None,
-        "chore: release ${branch}",
-    ):
-        fail("grouped release PR titles must remain parseable by Release Please")
 
     expected_components = {
         "alloy": "alloy",
@@ -430,6 +449,12 @@ def main() -> None:
         "grafana_sm_browser": "grafana-sm-browser",
         "hwmon_drivers": "hwmon-drivers",
         "smartctl_exporter": "smartctl-exporter",
+    }
+    expected_excluded_tests = {
+        "alloy": ["alloy/tests"],
+        "grafana_pdc": ["grafana_pdc/tests"],
+        "hwmon_drivers": ["hwmon_drivers/tests"],
+        "smartctl_exporter": ["smartctl_exporter/tests"],
     }
     packages = release_config.get("packages", {})
     if set(packages) != set(expected_components):
@@ -447,6 +472,11 @@ def main() -> None:
         )
         if package.get("extra-files") != [expected_extra_file]:
             fail(f"{app} release must update its config.yaml root version")
+        if package.get("exclude-paths") != expected_excluded_tests.get(app):
+            fail(
+                f"{app} exclude-paths must be {expected_excluded_tests.get(app)!r}, "
+                f"got {package.get('exclude-paths')!r}"
+            )
 
     for app in ("alloy_host", "grafana_sm", "grafana_sm_browser"):
         config_text = (ROOT / app / "config.yaml").read_text()
@@ -460,10 +490,12 @@ def main() -> None:
     hwmon_workflow = (ROOT / ".github/workflows/hwmon-kernels.yaml").read_text()
     release_config_yaml = yaml.safe_load(release_workflow)
     hwmon_config_yaml = yaml.safe_load(hwmon_workflow)
-    release_steps = release_config_yaml["jobs"]["release"]["steps"]
+    release_job = release_config_yaml["jobs"]["release"]
+    release_steps = release_job["steps"]
     pinned_action(release_steps, "googleapis/release-please-action", "release")
+    pinned_action(release_steps, "rknightion/.github/.github/actions/setup-uv", "release")
     for wf_label, job_cfg in (
-        ("release", release_config_yaml["jobs"]["release"]),
+        ("release", release_job),
         ("hwmon-kernels", hwmon_config_yaml["jobs"]["refresh"]),
     ):
         app_step = pinned_action(job_cfg["steps"], "actions/create-github-app-token", wf_label)
@@ -479,13 +511,36 @@ def main() -> None:
             fail(f"{wf_label} must explicitly scope App token to contents and pull-requests write")
         if (job_cfg.get("permissions") or {}).get("id-token") != "write":
             fail(f"{wf_label} must grant id-token: write for GitHub App OIDC exchange")
-    if (release_config_yaml["jobs"]["release"].get("permissions") or {}) != {"id-token": "write"}:
-        fail("release job must grant only id-token: write on GITHUB_TOKEN")
+    expected_release_permissions = {
+        "actions": "read",
+        "contents": "read",
+        "id-token": "write",
+        "packages": "read",
+        "pull-requests": "read",
+    }
+    if (release_job.get("permissions") or {}) != expected_release_permissions:
+        fail("release job must grant only read-only gate permissions plus id-token: write")
+    if release_job.get("if") != "github.ref == 'refs/heads/main'":
+        fail("release job must refuse direct execution outside refs/heads/main")
+    release_triggers = release_config_yaml.get(True) or {}
+    for trigger in ("workflow_call", "schedule", "workflow_dispatch"):
+        if trigger not in release_triggers:
+            fail(f"release workflow must declare {trigger} trigger")
+    release_concurrency = release_job.get("concurrency") or {}
+    if release_concurrency.get(
+        "cancel-in-progress"
+    ) is not False or "release-please-refresh" not in str(release_concurrency.get("group", "")):
+        fail("release workflow must serialize refresh runs without cancelling queued publish runs")
     for required in (
         "workflow_call:",
+        "scripts/check_pending_releases.py",
+        "--current-run-id",
+        "steps.gate.outputs.run_release_please == 'true'",
         "token: ${{ steps.app-token.outputs.token }}",
         "config-file: release-please-config.json",
         "manifest-file: .release-please-manifest.json",
+        "skip-github-release: ${{ github.event_name != 'workflow_call' }}",
+        "skip-github-pull-request: ${{ github.event_name == 'workflow_call' }}",
     ):
         if required not in release_workflow:
             fail(f"release workflow is missing required contract: {required}")
@@ -603,6 +658,7 @@ def main() -> None:
         "uv run --locked python tests/app_metadata_contract_test.py",
         "uv run --locked python tests/app_contract_test.py",
         "uv run --locked python tests/app_version_changed_test.py",
+        "uv run --locked python tests/check_pending_releases_test.py",
         "uv run --locked python tests/renovate_config_contract_test.py",
         "uv run --locked python tests/repository_workflow_contract_test.py",
         "uv run --locked python tests/synthetic_monitoring_variants_test.py",
@@ -744,8 +800,8 @@ def main() -> None:
             fail(f"builder is missing immutable-release contract: {required}")
     if "secrets: inherit" in caller or "secrets" in jobs["release"]:
         fail("the release workflow uses GitHub App OIDC and must receive no secrets")
-    if (jobs["release"].get("permissions") or {}) != {"id-token": "write"}:
-        fail("builder release caller must pass only id-token: write")
+    if (jobs["release"].get("permissions") or {}) != expected_release_permissions:
+        fail("builder release caller permissions must match release.yaml exactly")
     # The release credential is minted per run via GitHub App workload federation
     # OIDC and scoped to this repository alone. Neither a static PAT nor the
     # retired Tailscale/OpenBao broker path may creep back in.
@@ -801,8 +857,8 @@ def main() -> None:
         fail("ac-evidence must call the acceptance-evidence reusable by full commit SHA")
     if metadata["jobs"].get("pr-metadata-success", {}).get("needs") != ["ac-evidence"]:
         fail("pr-metadata-success must gate on the acceptance-evidence check")
-    if jobs["release"].get("needs") != ["ci-success"]:
-        fail("release automation must wait for the complete required gate")
+    if jobs["release"].get("needs") != ["init", "ci-success"]:
+        fail("release automation must wait for init and the complete required gate")
     release_condition = jobs["release"].get("if", "")
     if not all(
         required in release_condition
@@ -811,9 +867,10 @@ def main() -> None:
             "github.event_name == 'push'",
             "github.ref == 'refs/heads/main'",
             "needs.ci-success.result == 'success'",
+            "needs.init.outputs.published == 'true'",
         )
     ):
-        fail("release automation must require a passing main-push gate")
+        fail("release automation must require a passing, version-publishing main-push gate")
 
     for required in (
         "workflow_call:",

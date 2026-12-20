@@ -62,6 +62,8 @@ def main() -> None:
             fail(f"App build workflow must use {required_action}")
     if "io.hass.type=app" not in workflow_text:
         fail("App build workflow must label images as io.hass.type=app")
+    if "cache-gha-scope: ${{ inputs.app }}" not in workflow_text:
+        fail("App build workflow must isolate BuildKit GHA caches per App")
     if workflow_text.count('cosign: "true"') < 2:
         fail("App build workflow must explicitly enable Cosign for images and manifests")
     if "push: ${{ inputs.publish }}" not in workflow_text:

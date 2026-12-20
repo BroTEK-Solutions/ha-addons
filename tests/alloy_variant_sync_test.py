@@ -43,10 +43,7 @@ def seed_minimal_repo(repo: Path) -> None:
     shutil.copy2(SYNC_SCRIPT, repo / "scripts/sync_alloy_variants.py")
     shutil.copy2(ROOT / ".release-please-manifest.json", repo / ".release-please-manifest.json")
 
-    for source_root, destination_root in (
-        (ROOT / "alloy", repo / "alloy"),
-        (ROOT / "alloy_host_overlay", repo / "alloy_host_overlay"),
-    ):
+    for source_root in (ROOT / "alloy", ROOT / "alloy_host_overlay"):
         tracked = run_git(ROOT, "ls-files", "-z", "--", source_root.name).split("\0")
         for rel in tracked:
             if not rel:

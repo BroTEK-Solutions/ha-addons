@@ -369,6 +369,7 @@ jobs:
     outputs:
       changed: ${{ steps.filter.outputs.changed }}
       changed_apps: ${{ steps.filter.outputs.changed_apps }}
+      published: ${{ steps.filter.outputs.published }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -423,7 +424,7 @@ jobs:
           changed_apps=()
 
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]] || \
-            [[ "$CHANGED_FILES" =~ \.github/workflows/(builder|build-app)\.yaml ]]; then
+            [[ "$CHANGED_FILES" =~ \.github/workflows/build-app\.yaml ]]; then
             changed_apps=("${apps[@]}")
           else
             for app in "${apps[@]}"; do
@@ -438,12 +439,16 @@ jobs:
             done
           fi
 
+          published=false
           if [[ ${#changed_apps[@]} -gt 0 ]]; then
             app_matrix=()
             for app in "${changed_apps[@]}"; do
               publish=false
               if [[ "$EVENT_NAME" == "push" && "$TRIGGER_REF" == "refs/heads/main" ]]; then
                 publish=$(uv run --locked python scripts/app_version_changed.py "$BASE_SHA" "$HEAD_SHA" "$app")
+                if [[ "$publish" == "true" ]]; then
+                  published=true
+                fi
               fi
               app_matrix+=("$(jq -nc \
                 --arg app "$app" \
@@ -453,9 +458,13 @@ jobs:
             {
               echo "changed=true"
               echo "changed_apps=$(jq -nc '$ARGS.positional | map(fromjson)' --args "${app_matrix[@]}")"
+              echo "published=${published}"
             } >> "$GITHUB_OUTPUT"
           else
-            echo "changed=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "changed=false"
+              echo "published=false"
+            } >> "$GITHUB_OUTPUT"
           fi
 
   build-app:
@@ -567,6 +576,7 @@ jobs:
                 ($event != "pull_request" and .value.result == "skipped")
               else .value.result == "success" end
             ) and (.init.outputs.changed == "true" or .init.outputs.changed == "false")
+              and (.init.outputs.published == "true" or .init.outputs.published == "false")
           ' <<< "$NEEDS_JSON" >/dev/null; then
             echo "ci-success: every required job passed"
           else
@@ -576,15 +586,20 @@ jobs:
           fi
 
   release:
-    name: Prepare or publish App releases
-    needs: [ci-success]
+    name: Publish App releases
+    needs: [init, ci-success]
     if: >-
       ${{
         always() &&
         github.event_name == 'push' &&
         github.ref == 'refs/heads/main' &&
-        needs.ci-success.result == 'success'
+        needs.ci-success.result == 'success' &&
+        needs.init.outputs.published == 'true'
       }}
     permissions:
+      actions: read
+      contents: read
       id-token: write # Passed to the reusable workflow for GitHub App OIDC token exchange.
+      packages: read
+      pull-requests: read
     uses: ./.github/workflows/release.yaml
