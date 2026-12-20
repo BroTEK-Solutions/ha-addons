@@ -36,7 +36,7 @@ jobs:
       - name: Set up just
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
-          just-version: '1.59.0'
+          just-version: '1.60.0'
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -162,7 +162,7 @@ jobs:
       - name: Set up just
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
-          just-version: '1.59.0'
+          just-version: '1.60.0'
 
       - name: Set up Go for the PDC AppArmor fixture
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -204,7 +204,7 @@ jobs:
       - name: Set up just
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
-          just-version: '1.59.0'
+          just-version: '1.60.0'
 
       # BuildKit's `type=gha` cache backend authenticates to the v2 Actions
       # cache service with ACTIONS_RESULTS_URL and ACTIONS_RUNTIME_TOKEN. GitHub
@@ -248,7 +248,7 @@ jobs:
       - name: Set up just
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
-          just-version: '1.59.0'
+          just-version: '1.60.0'
 
       - name: Alloy initialization tests
         run: just test-alloy-init </dev/null
@@ -268,7 +268,7 @@ jobs:
       - name: Set up just
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
-          just-version: '1.59.0'
+          just-version: '1.60.0'
 
       - name: Set up uv
         uses: rknightion/.github/.github/actions/setup-uv@328084f2c0f92919a1fb4216dd2423fe2cf05842 # v1.52.0
@@ -302,7 +302,7 @@ jobs:
       - name: Set up just
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
-          just-version: '1.59.0'
+          just-version: '1.60.0'
 
       # Same pair as the other image lanes: the Actions cache variables reach
       # `uses:` steps only, and the default docker driver cannot export them.
@@ -344,7 +344,7 @@ jobs:
       - name: Set up just
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
-          just-version: '1.59.0'
+          just-version: '1.60.0'
 
       - name: Expose the Actions cache service to BuildKit
         uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
