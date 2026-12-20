@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.4.0](https://github.com/BroTEK-Solutions/ha-addons/compare/grafana-sm-browser-v1.3.2...grafana-sm-browser-v1.4.0) (2026-12-20)
+
+
+### Features
+
+* **smartctl_exporter:** add S.M.A.R.T. disk health exporter App ([#426](https://github.com/BroTEK-Solutions/ha-addons/issues/426)) ([d24d34b](https://github.com/BroTEK-Solutions/ha-addons/commit/d24d34b7cbfbcdc1fe2d74eb5b8c8d004c628260))
+
+
+### Bug Fixes
+
+* **deps:** bump golang.org/x/net to v0.65.0 in shared/reporter ([#417](https://github.com/BroTEK-Solutions/ha-addons/issues/417)) ([4f493cd](https://github.com/BroTEK-Solutions/ha-addons/commit/4f493cd43f890f9072341db3eef70dd4d9b2a258))
+* **reporter:** publish retained offline before disconnecting on orderly shutdown ([#424](https://github.com/BroTEK-Solutions/ha-addons/issues/424)) ([79817f2](https://github.com/BroTEK-Solutions/ha-addons/commit/79817f2c0104147a1e96a53fcba33b57c6cfda17))
+
 ## [1.3.2](https://github.com/BroTEK-Solutions/ha-addons/compare/grafana-sm-browser-v1.3.1...grafana-sm-browser-v1.3.2) (2026-12-15)
 
 

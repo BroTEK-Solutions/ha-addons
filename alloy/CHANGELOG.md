@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.7.0](https://github.com/BroTEK-Solutions/ha-addons/compare/alloy-v2.6.1...alloy-v2.7.0) (2026-12-20)
+
+
+### Features
+
+* **alloy:** scrape smartctl_exporter App from local and Fleet pipelines ([#427](https://github.com/BroTEK-Solutions/ha-addons/issues/427)) ([b3a7b8c](https://github.com/BroTEK-Solutions/ha-addons/commit/b3a7b8cb84cd073428d3a37cb3ac38702efa21b0))
+* **smartctl_exporter:** add S.M.A.R.T. disk health exporter App ([#426](https://github.com/BroTEK-Solutions/ha-addons/issues/426)) ([d24d34b](https://github.com/BroTEK-Solutions/ha-addons/commit/d24d34b7cbfbcdc1fe2d74eb5b8c8d004c628260))
+
+
+### Bug Fixes
+
+* **alloy:** disable unavailable rapl collector and document HAOS hardware sensors ([#419](https://github.com/BroTEK-Solutions/ha-addons/issues/419)) ([5a88a00](https://github.com/BroTEK-Solutions/ha-addons/commit/5a88a009218784d413a5a2cbebb2a02cbfdfcfba))
+* **deps:** bump golang.org/x/net to v0.65.0 in shared/reporter ([#417](https://github.com/BroTEK-Solutions/ha-addons/issues/417)) ([4f493cd](https://github.com/BroTEK-Solutions/ha-addons/commit/4f493cd43f890f9072341db3eef70dd4d9b2a258))
+* **reporter:** publish retained offline before disconnecting on orderly shutdown ([#424](https://github.com/BroTEK-Solutions/ha-addons/issues/424)) ([79817f2](https://github.com/BroTEK-Solutions/ha-addons/commit/79817f2c0104147a1e96a53fcba33b57c6cfda17))
+* **tests:** avoid pipefail grep -q race (SC2337) in Docker test scripts ([#418](https://github.com/BroTEK-Solutions/ha-addons/issues/418)) ([737a03e](https://github.com/BroTEK-Solutions/ha-addons/commit/737a03e5c23c74c4021a792a35f2344743ec238c))
+
 ## [2.6.1](https://github.com/BroTEK-Solutions/ha-addons/compare/alloy-v2.6.0...alloy-v2.6.1) (2026-12-15)
 
 
