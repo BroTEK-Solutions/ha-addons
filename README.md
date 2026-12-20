@@ -1,25 +1,66 @@
-# BroTEK Solutions Home Assistant Apps
+# BroTEK Home Assistant Apps
 
-Home Assistant App repository from BroTEK Solutions.
+[![Build Apps](https://github.com/BroTEK-Solutions/ha-addons/actions/workflows/builder.yaml/badge.svg)](https://github.com/BroTEK-Solutions/ha-addons/actions/workflows/builder.yaml)
+[![License: MIT](https://img.shields.io/github/license/BroTEK-Solutions/ha-addons)](LICENSE)
+![Architectures: amd64 | aarch64](https://img.shields.io/badge/architectures-amd64%20%7C%20aarch64-0e7490)
+
+Home Assistant OS Apps (add-ons) from BroTEK for Grafana Cloud observability, private network connectivity, synthetic monitoring and bare-metal hardware telemetry. Every App ships as a signed multi-architecture GHCR image with enforcing AppArmor profiles, Supervisor ingress UIs where applicable, and optional MQTT health sensors in Home Assistant.
+
+[![Add repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FBroTEK-Solutions%2Fha-addons)
+
+## Included Apps
+
+| Home Assistant App | Architectures | Purpose | Docs |
+| --- | --- | --- | --- |
+| [Grafana Alloy](alloy/) | `amd64`, `aarch64` | Managed Grafana Alloy collector with ingress UI: local HAOS/Core/App logs to Loki, host and HA metrics to Prometheus, OTLP traces, self-profiling, or Grafana Fleet Management pipelines. | [Docs](alloy/DOCS.md) / [Changelog](alloy/CHANGELOG.md) |
+| [Grafana Alloy with Host Processes](alloy_host/) | `amd64`, `aarch64` | Host-PID variant of Grafana Alloy for per-process host metrics once protection mode is disabled; runs alongside the standard App. | [Docs](alloy_host/DOCS.md) / [Changelog](alloy_host/CHANGELOG.md) |
+| [Grafana Private Data Source Connect](grafana_pdc/) | `amd64`, `aarch64` | Outbound reverse SSH tunnel to Grafana Cloud Private Data Source Connect (PDC) with optional endpoint allowlisting and no inbound port forwarding. | [Docs](grafana_pdc/DOCS.md) / [Changelog](grafana_pdc/CHANGELOG.md) |
+| [Grafana Synthetic Monitoring Probe](grafana_sm/) | `amd64`, `aarch64` | Private Grafana Cloud Synthetic Monitoring probe for HTTP, TCP, DNS, ping and k6 checks without the Chromium runtime. | [Docs](grafana_sm/DOCS.md) / [Changelog](grafana_sm/CHANGELOG.md) |
+| [Grafana Synthetic Monitoring Probe with Browser Checks](grafana_sm_browser/) | `amd64`, `aarch64` | Browser-capable Grafana Cloud Synthetic Monitoring private probe supporting every check type including browser checks. | [Docs](grafana_sm_browser/DOCS.md) / [Changelog](grafana_sm_browser/CHANGELOG.md) |
+| [Hardware Sensor Drivers](hwmon_drivers/) | `amd64` | Loads motherboard, memory and drive `hwmon` kernel modules missing from Home Assistant OS for matching HAOS releases. | [Docs](hwmon_drivers/DOCS.md) / [Changelog](hwmon_drivers/CHANGELOG.md) |
+| [S.M.A.R.T. Disk Health Exporter](smartctl_exporter/) | `amd64`, `aarch64` | Exports Prometheus S.M.A.R.T. disk health metrics for explicitly selected NVMe, SATA and USB drives under enforcing AppArmor confinement without host scanning. | [Docs](smartctl_exporter/DOCS.md) / [Changelog](smartctl_exporter/CHANGELOG.md) |
+
+## How the Apps work together
+
+```mermaid
+flowchart LR
+  subgraph HAOS["Home Assistant OS"]
+    HW["Hardware Sensor Drivers (hwmon)"] --> SYS["/sys/class/hwmon"]
+    SMART["S.M.A.R.T. Disk Health Exporter"] -->|"/metrics (Supervisor DNS)"| ALLOY["Grafana Alloy / Alloy Host"]
+    SYS --> ALLOY
+    LOGS["HAOS / Core / App Logs & Metrics"] --> ALLOY
+    PDC["Grafana PDC Tunnel"]
+    SM["Grafana SM Probe / Browser Probe"]
+    MQTT["Optional MQTT Health Sensors"] --> HA["Home Assistant Entities"]
+  end
+
+  ALLOY -->|"Loki / Prometheus / OTLP / Fleet"| GC["Grafana Cloud or Self-Hosted Stack"]
+  PDC -->|"Outbound SSH Tunnel"| GC
+  SM -->|"Private Synthetic Checks"| GC
+  ALLOY -.-> MQTT
+  PDC -.-> MQTT
+  SM -.-> MQTT
+  SMART -.-> MQTT
+```
+
+## Key design properties
+
+- **Signed multi-architecture images:** Every App builds for `amd64` and `aarch64` (`amd64` only for `hwmon_drivers`), publishes to GHCR, and verifies manifests before tagging a release.
+- **Least privilege and AppArmor:** Apps ship with enforcing AppArmor profiles, keep OTLP and status UIs off external interfaces unless explicitly enabled, and never require scanning the host for storage devices.
+- **Ingress-first UX:** Alloy, PDC and Synthetic Monitoring expose status and configuration interfaces through Home Assistant ingress without opening extra host ports.
+- **Optional MQTT health reporting:** Reporter-bearing Apps publish availability and diagnostic entities to Home Assistant via MQTT discovery (enabled by default, cleanly withdrawable via `mqtt_enabled`).
+- **Independent versioning:** Each App has its own version stream, changelog and Git tag prefix so updates stay isolated.
 
 ## Install this repository
+
+Use the one-click button above, or add the repository manually:
 
 1. In Home Assistant, open **Settings > Apps > App store**.
 2. Open the menu in the top right, choose **Repositories**, and add:
    `https://github.com/BroTEK-Solutions/ha-addons`
-3. Close the repository dialog, select an App below, then choose **Install**.
+3. Close the repository dialog, select an App above, then choose **Install**.
 
-| Home Assistant App | Architectures | Purpose |
-| --- | --- | --- |
-| [Grafana Alloy](alloy/) | `amd64`, `aarch64` | Ships Home Assistant OS logs to Loki and host metrics to Prometheus; can also be managed with Grafana Fleet Management. |
-| [Grafana Alloy with Host Processes](alloy_host/) | `amd64`, `aarch64` | Grafana Alloy that also sees every host process once its protection mode is off, for per-process metrics. Install it only if you need that; it runs beside the standard App. |
-| [Grafana Private Data Source Connect](grafana_pdc/) | `amd64`, `aarch64` | Creates an outbound Grafana Cloud Private Data Source Connect tunnel to data sources reachable from Home Assistant. |
-| [Grafana Synthetic Monitoring Probe](grafana_sm/) | `amd64`, `aarch64` | Runs a private Grafana Cloud probe without the Chromium browser runtime. |
-| [Grafana Synthetic Monitoring Probe with Browser Checks](grafana_sm_browser/) | `amd64`, `aarch64` | Runs the browser-capable private probe image for every Synthetic Monitoring check type. |
-| [Hardware Sensor Drivers](hwmon_drivers/) | `amd64` | Loads the motherboard, memory and drive temperature drivers Home Assistant OS does not build, for the HAOS releases it lists. |
-| [S.M.A.R.T. Disk Health Exporter](smartctl_exporter/) | `amd64`, `aarch64` | Exports S.M.A.R.T. disk health metrics to Prometheus for the storage devices you pick, under enforcing AppArmor confinement without scanning the host. |
-
-Each App has its own configuration and operational documentation in its directory.
+Each App has its own configuration reference, security boundaries and troubleshooting guide in its directory's `DOCS.md`.
 
 ## Releases
 
@@ -97,4 +138,4 @@ and a root setup user and reports when Docker-backed tests cannot run.
 
 ## License
 
-MIT
+MIT, see [LICENSE](LICENSE).
