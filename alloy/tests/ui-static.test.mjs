@@ -48,6 +48,17 @@ assert.match(html, /data-starter="smart_metrics"[^>]+type="checkbox"/, "Fleet st
 assert.match(html, /name="smart_metrics"[^>]+type="checkbox"/, "Local metrics must offer smart_metrics");
 assert.match(appSource, /smart_metrics:\s*false/, "UI defaults must keep smart_metrics off by default");
 
+// #474 AC1..AC3 HTML structure checks
+assert.match(html, /data-starter="alloy_metrics"[^>]+type="checkbox"[^>]+checked/, "AC1: Fleet starter must enable alloy_metrics by default");
+assert.match(html, /data-starter="logs_system"[^>]+type="checkbox"[^>]+checked/, "AC1: Fleet starter must enable logs_system by default");
+assert.match(html, /data-starter="logs_addons"[^>]+type="checkbox"[^>]+checked/, "AC1: Fleet starter must enable logs_addons by default");
+assert.match(html, /data-starter="homeassistant_metrics"[^>]+type="checkbox"(?![^>]*checked)/, "AC1: Fleet starter must default homeassistant_metrics off");
+assert.match(html, /id="wizard-starter-reopen"[^>]*hidden/, "AC2: Fleet starter reopen button must start hidden");
+assert.match(html, /data-wizard-step="mode"[\s\S]*?<p class="eyebrow">Step 1<\/p>/, "AC3: Step 1 eyebrow must be 'Step 1'");
+assert.match(html, /data-wizard-step="config"[\s\S]*?<p class="eyebrow">Step 2<\/p>/, "AC3: Step 2 eyebrow must be 'Step 2'");
+assert.match(html, /data-wizard-step="starter"[\s\S]*?<p class="eyebrow">Step 3 \(optional\)<\/p>/, "AC3: Step 3 eyebrow must be 'Step 3 (optional)'");
+assert.doesNotMatch(html, /Step [123] of 3/, "AC3: step headings must not claim 'of 3'");
+
 const secretField = {
   name: "loki_password",
   dataset: { secret: "", configured: "true" },
@@ -114,6 +125,7 @@ const wizardListeners = {};
 const wizardModeNext = { addEventListener(event, listener) { wizardListeners[`next:${event}`] = listener; } };
 const wizardModeBack = { addEventListener(event, listener) { wizardListeners[`back:${event}`] = listener; } };
 const wizardStarterBack = { addEventListener(event, listener) { wizardListeners[`starterBack:${event}`] = listener; } };
+const wizardStarterReopen = { hidden: true, disabled: false, addEventListener(event, listener) { wizardListeners[`starterReopen:${event}`] = listener; } };
 const modeStep = { dataset: { wizardStep: "mode" }, hidden: false, querySelectorAll() { return [modeSelect]; } };
 const configHeading = { dataset: { wizardStep: "config" }, hidden: true, querySelectorAll() { return []; } };
 let modeStepHeadingFocuses = 0;
@@ -164,7 +176,26 @@ const processMetricsField = { name: "process_metrics", type: "checkbox", checked
 const processMetricsWrapper = { dataset: { mode: "local", hostProcesses: "" }, hidden: false, querySelectorAll() { return [processMetricsField]; } };
 const smartMetricsField = { name: "smart_metrics", type: "checkbox", checked: false, disabled: false, dataset: {} };
 const localMetricsWrapper = { dataset: { mode: "local" }, hidden: false, querySelectorAll() { return [smartMetricsField]; } };
+const starterHostMetricsField = { dataset: { starter: "host_metrics" }, type: "checkbox", checked: true };
+const starterHomeAssistantMetricsField = { dataset: { starter: "homeassistant_metrics" }, type: "checkbox", checked: false };
+const starterAlloyMetricsField = { dataset: { starter: "alloy_metrics" }, type: "checkbox", checked: true };
 const starterSmartMetricsField = { dataset: { starter: "smart_metrics" }, type: "checkbox", checked: false };
+const starterLogsSystemField = { dataset: { starter: "logs_system" }, type: "checkbox", checked: true };
+const starterLogsHomeAssistantField = { dataset: { starter: "logs_homeassistant" }, type: "checkbox", checked: true };
+const starterLogsAddonsField = { dataset: { starter: "logs_addons" }, type: "checkbox", checked: true };
+const starterTracesEnabledField = { dataset: { starter: "traces_enabled" }, type: "checkbox", checked: false };
+const starterAlloyProfilingField = { dataset: { starter: "alloy_profiling" }, type: "checkbox", checked: false };
+const allStarterFields = [
+  starterHostMetricsField,
+  starterHomeAssistantMetricsField,
+  starterAlloyMetricsField,
+  starterSmartMetricsField,
+  starterLogsSystemField,
+  starterLogsHomeAssistantField,
+  starterLogsAddonsField,
+  starterTracesEnabledField,
+  starterAlloyProfilingField,
+];
 let hostProcessStatus = { variant: false, active: false };
 let configFixture = null;
 // The Fleet container and the card nested inside it, exactly as the page nests
@@ -189,7 +220,7 @@ const fleetStarterForm = {
   dataset: { wizardStep: "starter" },
   hidden: true,
   parentElement: fleetContainer,
-  querySelectorAll() { return [starterSmartMetricsField]; },
+  querySelectorAll() { return allStarterFields; },
 };
 const saveButton = { type: "submit", disabled: false };
 const requests = [];
@@ -249,6 +280,7 @@ globalThis.document = {
     if (selector === "#wizard-mode-next") return wizardModeNext;
     if (selector === "#wizard-mode-back") return wizardModeBack;
     if (selector === "#wizard-starter-back") return wizardStarterBack;
+    if (selector === "#wizard-starter-reopen") return wizardStarterReopen;
     if (selector === "#fleet-starter-form") return fleetStarterForm;
     if (selector === '[data-wizard-step="mode"] h2') return modeStepHeading;
     if (selector === '[data-wizard-step="config"] h2') return configStepHeading;
@@ -264,12 +296,13 @@ globalThis.document = {
         wizardModeNext,
         wizardModeBack,
         wizardStarterBack,
+        wizardStarterReopen,
         fleetReferenceButton,
         downloadButton,
       ];
     }
     if (selector === "[data-secret]") return [secretField];
-    if (selector === "[data-starter]") return [starterSmartMetricsField];
+    if (selector === "[data-starter]") return allStarterFields;
     // Document order, as the real querySelectorAll returns it: a container
     // always precedes the section nested inside it.
     if (selector === "[data-mode],[data-wizard-step]") {
@@ -1158,6 +1191,167 @@ try {
   assert.match(html, /data-wizard-step="starter"[\s\S]*?<h2\b[^>]*\btabindex="-1"/, "AC1: starter step heading must have tabindex=-1");
 
   console.log("PASS: #476 wizard step heading focus on user-driven transitions verified");
+
+  // --- Tests for #474 (AC1..AC4) ---
+  // AC1: All starter signal defaults and changes reach /api/fleet-reference.
+  starterSmartMetricsField.checked = false;
+  modeSelect.value = "fleet";
+  configFixture = {
+    options: { operation_mode: "fleet", fleet_url: "https://fleet.example", fleet_username: "123" },
+    secrets: { gcloud_rw_api_key: true }, mode: "fleet", mode_configured: true, legacy_hybrid: false, restart_required: false,
+  };
+  statusFixture = {
+    alloy_ready: true, alloy_healthy: true, safe_mode: false, manual_override: false,
+    recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false },
+  };
+  await bootFreshApp();
+  assert.equal(fleetStarterForm.hidden, false, "AC1: Fleet starter opens when applied, ready, and healthy");
+
+  const refCountBefore = requests.filter(({ url, method }) => url === "api/fleet-reference" && method === "POST").length;
+  generateFleetReference();
+  await settle();
+  const fleetRefDefaultReq = requests.filter(({ url, method }) => url === "api/fleet-reference" && method === "POST");
+  assert.equal(fleetRefDefaultReq.length, refCountBefore + 1);
+  const defaultSel = JSON.parse(fleetRefDefaultReq.at(-1).body).selection;
+  assert.deepEqual(
+    {
+      host_metrics: defaultSel.host_metrics,
+      homeassistant_metrics: defaultSel.homeassistant_metrics,
+      alloy_metrics: defaultSel.alloy_metrics,
+      smart_metrics: defaultSel.smart_metrics,
+      logs_system: defaultSel.logs_system,
+      logs_homeassistant: defaultSel.logs_homeassistant,
+      logs_addons: defaultSel.logs_addons,
+      traces_enabled: defaultSel.traces_enabled,
+      alloy_profiling: defaultSel.alloy_profiling,
+    },
+    {
+      host_metrics: true,
+      homeassistant_metrics: false,
+      alloy_metrics: true,
+      smart_metrics: false,
+      logs_system: true,
+      logs_homeassistant: true,
+      logs_addons: true,
+      traces_enabled: false,
+      alloy_profiling: false,
+    },
+    "AC1: starter defaults must match Local signal defaults",
+  );
+
+  // Toggle new signals and verify AC4 (starter edits do not dirty config) + AC1 payload.
+  starterHomeAssistantMetricsField.checked = true;
+  formListeners.change({ target: starterHomeAssistantMetricsField });
+  starterAlloyMetricsField.checked = false;
+  formListeners.change({ target: starterAlloyMetricsField });
+  starterLogsSystemField.checked = false;
+  formListeners.change({ target: starterLogsSystemField });
+  starterLogsAddonsField.checked = false;
+  formListeners.change({ target: starterLogsAddonsField });
+  generateFleetReference();
+  await settle();
+  const updatedSel = JSON.parse(requests.filter(({ url, method }) => url === "api/fleet-reference" && method === "POST").at(-1).body).selection;
+  assert.equal(updatedSel.homeassistant_metrics, true, "AC1: homeassistant_metrics toggle must reach /api/fleet-reference");
+  assert.equal(updatedSel.alloy_metrics, false, "AC1: alloy_metrics toggle must reach /api/fleet-reference");
+  assert.equal(updatedSel.logs_system, false, "AC1: logs_system toggle must reach /api/fleet-reference");
+  assert.equal(updatedSel.logs_addons, false, "AC1: logs_addons toggle must reach /api/fleet-reference");
+
+  // AC2 & AC4: Returning to Fleet settings shows reopen button; clicking reopens without reload and focuses starter heading.
+  wizardListeners["starterBack:click"]();
+  assert.equal(fleetStarterForm.hidden, true, "AC2: Back to Fleet settings leaves starter step");
+  assert.equal(configHeading.hidden, false, "AC2: Back to Fleet settings shows config step");
+  assert.equal(wizardStarterReopen.hidden, false, "AC2/AC4: reopen button must show when applied Fleet config is ready, healthy, not safe mode, and starter-only edits happened");
+
+  resetHeadingFocusCounts();
+  reloadCount = 0;
+  globalThis.document.activeElement = wizardStarterReopen;
+  wizardListeners["starterReopen:click"]();
+  assert.equal(reloadCount, 0, "AC2: reopening starter must not reload the page");
+  assert.equal(fleetStarterForm.hidden, false, "AC2: clicking reopen button must show starter step");
+  assert.equal(configHeading.hidden, true, "AC2: clicking reopen button must hide config step");
+  assert.equal(globalThis.document.activeElement, starterStepHeading, "AC2/#476: reopening starter must focus starter step heading");
+  assert.equal(starterStepHeadingFocuses, 1, "AC2/#476: starter step heading must be focused once");
+
+  // AC2: Unsaved edit in Fleet settings hides reopen button immediately and blocks reopen.
+  wizardListeners["starterBack:click"]();
+  assert.equal(wizardStarterReopen.hidden, false);
+  fleetUrlField.value = "https://fleet-edited.example";
+  formListeners.input({ target: fleetUrlField });
+  assert.equal(wizardStarterReopen.hidden, true, "AC2: unsaved edit must hide reopen button");
+  wizardListeners["starterReopen:click"]();
+  assert.equal(fleetStarterForm.hidden, true, "AC2: reopen click while dirty must not open starter");
+
+  // AC2: Save without restart sets restart_required=true and keeps reopen button hidden.
+  configFixture = { ...configFixture, restart_required: true };
+  formListeners.submit({ preventDefault() {} });
+  await settle();
+  assert.equal(wizardStarterReopen.hidden, true, "AC2: Save without restart must hide reopen button");
+
+  // AC2: Negative visibility conditions for reopen button.
+  const negativeCases = [
+    {
+      label: "restart_required true",
+      config: { options: { operation_mode: "fleet", fleet_url: "https://fleet.example", fleet_username: "123" }, secrets: { gcloud_rw_api_key: true }, mode: "fleet", mode_configured: true, legacy_hybrid: false, restart_required: true },
+      status: { alloy_ready: true, alloy_healthy: true, safe_mode: false, manual_override: false, recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false } },
+    },
+    {
+      label: "alloy not ready",
+      config: { options: { operation_mode: "fleet", fleet_url: "https://fleet.example", fleet_username: "123" }, secrets: { gcloud_rw_api_key: true }, mode: "fleet", mode_configured: true, legacy_hybrid: false, restart_required: false },
+      status: { alloy_ready: false, alloy_healthy: false, safe_mode: false, manual_override: false, recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false } },
+    },
+    {
+      label: "alloy ready but unhealthy",
+      config: { options: { operation_mode: "fleet", fleet_url: "https://fleet.example", fleet_username: "123" }, secrets: { gcloud_rw_api_key: true }, mode: "fleet", mode_configured: true, legacy_hybrid: false, restart_required: false },
+      status: { alloy_ready: true, alloy_healthy: false, safe_mode: false, manual_override: false, recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false } },
+    },
+    {
+      label: "safe mode on",
+      config: { options: { operation_mode: "fleet", fleet_url: "https://fleet.example", fleet_username: "123" }, secrets: { gcloud_rw_api_key: true }, mode: "fleet", mode_configured: true, legacy_hybrid: false, restart_required: false },
+      status: { alloy_ready: true, alloy_healthy: true, safe_mode: true, manual_override: false, recovery_available: true, settings_readable: true, host_processes: { variant: false, active: false } },
+    },
+    {
+      label: "local mode",
+      config: { options: { operation_mode: "local", prometheus_url: "https://prom.example/api/prom/push" }, secrets: {}, mode: "local", mode_configured: true, legacy_hybrid: false, restart_required: false },
+      status: { alloy_ready: true, alloy_healthy: true, safe_mode: false, manual_override: false, recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false } },
+    },
+    {
+      label: "manual override with fleet operation_mode",
+      config: { options: { operation_mode: "fleet", manual_config_enabled: true, manual_config: "logging {}" }, secrets: {}, mode: "fleet", mode_configured: true, legacy_hybrid: false, restart_required: false },
+      status: { alloy_ready: true, alloy_healthy: true, safe_mode: false, manual_override: true, recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false } },
+    },
+  ];
+  for (const nc of negativeCases) {
+    modeSelect.value = nc.config.mode === "local" ? "local" : "fleet";
+    configFixture = nc.config;
+    statusFixture = nc.status;
+    await bootFreshApp();
+    assert.equal(wizardStarterReopen.hidden, true, `AC2: reopen button must stay hidden when ${nc.label}`);
+  }
+
+  // AC4: Leaving manual override (when stored mode was fleet) without saving still does not expose reopen button.
+  modeSelect.value = "fleet";
+  wizardListeners["back:click"]();
+  modeSelect.checked = true;
+  wizardListeners["next:click"]();
+  assert.equal(wizardStarterReopen.hidden, true, "AC2/AC4: unsaved exit from manual override must not expose reopen button");
+
+  // AC4: Starter edits never leak into saved api/config payload.
+  modeSelect.value = "local";
+  configFixture = {
+    options: { operation_mode: "local", prometheus_url: "https://prom.example/api/prom/push" },
+    secrets: {}, mode: "local", mode_configured: true, legacy_hybrid: false, restart_required: false,
+  };
+  await bootFreshApp();
+  starterHomeAssistantMetricsField.checked = true;
+  starterLogsSystemField.checked = false;
+  formListeners.submit({ preventDefault() {} });
+  await settle();
+  const localSaveAfterStarter = requests.filter(({ url, method }) => url === "api/config" && method === "POST").at(-1);
+  const localSavedOpts = JSON.parse(localSaveAfterStarter.body).options;
+  assert.ok(!("logs_system" in localSavedOpts), "AC4: starter-only fields must not be serialized into Local save");
+  assert.ok(!("homeassistant_metrics" in localSavedOpts), "AC4: starter-only fields must not be serialized into Local save");
+
+  console.log("PASS: #474 starter signals, reopen button, step headings, and isolation verified");
 } finally {
   fakeTimers.clear();
   clearBackgroundTimers();
