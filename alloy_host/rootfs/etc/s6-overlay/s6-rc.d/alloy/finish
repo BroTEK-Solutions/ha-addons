@@ -8,18 +8,24 @@
 # that recovery surface unavailable.
 declare exit_code="${1:-1}"
 declare exit_signal="${2:-0}"
+RESTART_BACKOFF_MARKER="${RESTART_BACKOFF_MARKER:-/run/alloy-restart-backoff}"
+RESTART_BACKOFF_SECONDS="${RESTART_BACKOFF_SECONDS:-30}"
 
 # s6 passes 256 in $1 and the signal number in $2 when the service was killed.
-# SIGTERM is how an intentional service shutdown looks; any other signal means
-# Alloy crashed and will be handled by supervision.
+# SIGTERM is how an intentional service shutdown looks; any other signal or
+# non-zero exit means Alloy crashed, so leave a marker for run to back off
+# (s6 cuts finish off after 5s, so finish cannot sleep directly).
 if [[ "${exit_code}" -eq 256 ]] && [[ "${exit_signal}" -ne 15 ]]; then
-    bashio::log.error "Alloy exited on signal ${exit_signal}; the configuration UI remains available while Alloy restarts."
+    : >"${RESTART_BACKOFF_MARKER}"
+    bashio::log.error "Alloy exited on signal ${exit_signal}; waiting ${RESTART_BACKOFF_SECONDS}s before restarting. The configuration UI remains available."
     exit 0
 fi
 
 if [[ "${exit_code}" -ne 0 ]] && [[ "${exit_code}" -ne 256 ]]; then
-    bashio::log.error "Alloy exited with code ${exit_code}; the configuration UI remains available while Alloy restarts."
+    : >"${RESTART_BACKOFF_MARKER}"
+    bashio::log.error "Alloy exited with code ${exit_code}; waiting ${RESTART_BACKOFF_SECONDS}s before restarting. The configuration UI remains available."
     exit 0
 fi
 
+rm -f "${RESTART_BACKOFF_MARKER}"
 bashio::log.info "Alloy stopped."

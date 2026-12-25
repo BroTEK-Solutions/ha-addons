@@ -6,12 +6,37 @@
 # The generated config references secrets through sys.env(); export them from
 # the ingress-owned v2 settings store. Native App options are recovery-only.
 SETTINGS_FILE="${SETTINGS_FILE:-/data/settings.json}"
+ALLOY_BIN="${ALLOY_BIN:-/usr/bin/alloy}"
+RESTART_BACKOFF_MARKER="${RESTART_BACKOFF_MARKER:-/run/alloy-restart-backoff}"
+RESTART_BACKOFF_SECONDS="${RESTART_BACKOFF_SECONDS:-30}"
 
 # Direct Go/XDG caches (os.UserHomeDir and os.UserCacheDir) into /tmp, which
 # the AppArmor profile keeps writable, instead of /root/.cache which is
 # read-only under confinement.
 export HOME=/tmp
 export XDG_CACHE_HOME=/tmp/.cache
+
+# Back off after a crash before starting Alloy in any mode (including safe
+# mode). Sleep in the background and trap TERM/INT so stopping the App during
+# backoff exits immediately rather than waiting for the full delay.
+if [ -e "${RESTART_BACKOFF_MARKER}" ]; then
+    rm -f "${RESTART_BACKOFF_MARKER}"
+    bashio::log.warning "Waiting ${RESTART_BACKOFF_SECONDS}s before restarting Alloy after previous failure."
+    sleep_pid=""
+    stop_backoff() {
+        local pid="${sleep_pid:-${!:-}}"
+        if [ -n "${pid}" ]; then
+            kill "${pid}" 2>/dev/null || true
+            wait "${pid}" 2>/dev/null || true
+        fi
+        exit 0
+    }
+    trap stop_backoff TERM INT
+    sleep "${RESTART_BACKOFF_SECONDS}" &
+    sleep_pid=$!
+    wait "${sleep_pid}" || true
+    trap - TERM INT
+fi
 
 # Startup flags. The first three are fixed: ingress proxies the prefixed UI,
 # health and self-monitoring use the same listener, and the storage path is the
@@ -28,7 +53,7 @@ declare -a args=(
 if bashio::config.true 'safe_mode'; then
     unset LOKI_PASSWORD PROMETHEUS_PASSWORD GCLOUD_RW_API_KEY TEMPO_PASSWORD PYROSCOPE_PASSWORD
     unset GCLOUD_FM_COLLECTOR_ID
-    exec /usr/bin/alloy run "${args[@]}" --stability.level=generally-available \
+    exec "${ALLOY_BIN}" run "${args[@]}" --stability.level=generally-available \
         --disable-reporting /etc/alloy/config.alloy
 fi
 
@@ -91,4 +116,4 @@ if [ -n "${additional_args}" ]; then
     bashio::log.info "Extra Alloy flags: ${extra_args[*]}"
 fi
 
-exec /usr/bin/alloy run "${args[@]}" /etc/alloy/config.alloy
+exec "${ALLOY_BIN}" run "${args[@]}" /etc/alloy/config.alloy

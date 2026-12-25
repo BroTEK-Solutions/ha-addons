@@ -384,9 +384,10 @@ exceptions. Its separate health endpoint contains no configuration or restart
 capability. Its `/api/status` endpoint always includes `host_processes`
 (`{"variant":false,"active":false}` on the standard App, and `variant: true` on
 the host-processes variant with `active` reflecting whether protection mode is
-off). App health follows this recovery UI rather than Alloy readiness. If Alloy exits,
-S6 can restart it and the Web UI remains available; **Alloy status & component
-graph** reports an upstream error until Alloy is ready again.
+off). App health follows this recovery UI rather than Alloy readiness. If Alloy exits
+unexpectedly, S6 waits 30 seconds before restarting it while the Web UI remains
+available; **Alloy status & component graph** reports an upstream error until
+Alloy is ready again.
 
 ## Home Assistant entities over MQTT
 
