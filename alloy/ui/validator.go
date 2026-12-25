@@ -16,6 +16,42 @@ import (
 
 var startupHostnamePattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
+var settingLabels = map[string]string{
+	"fleet_url":             "Fleet Management URL",
+	"fleet_username":        "Fleet Management username",
+	"gcloud_rw_api_key":     "Grafana Cloud read/write API key",
+	"fleet_collector_name":  "Collector display name",
+	"fleet_attributes":      "Collector attributes",
+	"instance_name":         "Instance name",
+	"prometheus_url":        "Prometheus remote-write endpoint",
+	"prometheus_username":   "Metrics tenant or username",
+	"prometheus_password":   "Metrics token",
+	"loki_url":              "Loki push endpoint",
+	"loki_username":         "Logs tenant or username",
+	"loki_password":         "Logs token",
+	"tempo_url":             "Tempo OTLP HTTP endpoint",
+	"tempo_username":        "Traces tenant or username",
+	"tempo_password":        "Traces token",
+	"pyroscope_url":         "Pyroscope endpoint",
+	"pyroscope_username":    "Profiles tenant or username",
+	"pyroscope_password":    "Profiles token",
+	"host_metrics":          "Host metrics",
+	"homeassistant_metrics": "Home Assistant Core metrics",
+	"alloy_metrics":         "Alloy self-monitoring metrics",
+	"smart_metrics":         "S.M.A.R.T. disk metrics",
+	"process_metrics":       "Host process metrics",
+	"traces_enabled":        "Receive and forward OTLP traces",
+	"alloy_profiling":       "Profile Alloy itself",
+	"additional_config":     "Additional Alloy configuration",
+}
+
+func settingLabel(key string) string {
+	if label, ok := settingLabels[key]; ok {
+		return label
+	}
+	return key
+}
+
 type candidateValidator interface {
 	Validate(context.Context, map[string]any) error
 }
@@ -142,12 +178,13 @@ func validateEndpointSetting(name, value string) error {
 	if value == "" {
 		return nil
 	}
+	label := settingLabel(name)
 	if strings.ContainsAny(value, "\"\\") || strings.ContainsFunc(value, unicode.IsSpace) {
-		return fmt.Errorf("%s is not a valid HTTP(S) URL", name)
+		return fmt.Errorf("%s is not a valid HTTP(S) URL", label)
 	}
 	parsed, err := url.ParseRequestURI(value)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" || parsed.User != nil {
-		return fmt.Errorf("%s is not a valid HTTP(S) URL", name)
+		return fmt.Errorf("%s is not a valid HTTP(S) URL", label)
 	}
 	hostname := parsed.Hostname()
 	if strings.Contains(hostname, ":") {
@@ -155,15 +192,15 @@ func validateEndpointSetting(name, value string) error {
 			hostname = hostname[:zone]
 		}
 		if net.ParseIP(hostname) == nil {
-			return fmt.Errorf("%s is not a valid HTTP(S) URL", name)
+			return fmt.Errorf("%s is not a valid HTTP(S) URL", label)
 		}
 	} else if !startupHostnamePattern.MatchString(hostname) {
-		return fmt.Errorf("%s is not a valid HTTP(S) URL", name)
+		return fmt.Errorf("%s is not a valid HTTP(S) URL", label)
 	}
 	if port := parsed.Port(); port != "" {
 		number, err := strconv.Atoi(port)
 		if err != nil || number < 1 || number > 65535 {
-			return fmt.Errorf("%s is not a valid HTTP(S) URL", name)
+			return fmt.Errorf("%s is not a valid HTTP(S) URL", label)
 		}
 	}
 	return nil
@@ -171,7 +208,7 @@ func validateEndpointSetting(name, value string) error {
 
 func validateRiverString(name, value string) error {
 	if strings.ContainsAny(value, "\"\\") || strings.ContainsFunc(value, unicode.IsControl) {
-		return fmt.Errorf("%s contains a quote, backslash or control character", name)
+		return fmt.Errorf("%s contains a quote, backslash or control character", settingLabel(name))
 	}
 	return nil
 }
@@ -180,16 +217,17 @@ func validateFleetAttributes(value string) error {
 	if value == "" {
 		return nil
 	}
+	label := settingLabel("fleet_attributes")
 	for _, pair := range strings.Split(value, ",") {
 		parts := strings.SplitN(pair, "=", 2)
 		if len(parts) != 2 || parts[0] == "" {
-			return fmt.Errorf("fleet_attributes entries must use non-empty key=value pairs")
+			return fmt.Errorf("%s entries must use non-empty key=value pairs", label)
 		}
 		if reservedFleetAttributeNames[parts[0]] {
-			return fmt.Errorf("fleet_attributes key %s is reserved for App targeting", parts[0])
+			return fmt.Errorf("%s key %s is reserved for App targeting", label, parts[0])
 		}
 		if strings.ContainsAny(pair, "\"\\") {
-			return fmt.Errorf("fleet_attributes entries cannot contain quotes or backslashes")
+			return fmt.Errorf("%s entries cannot contain quotes or backslashes", label)
 		}
 	}
 	return nil

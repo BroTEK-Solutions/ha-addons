@@ -51,9 +51,13 @@ const defaults = {
   manual_config_enabled: false,
 };
 
-function setNotice(message, kind = "") {
+function setNotice(message, kind = "", { focus = false } = {}) {
   notice.textContent = message;
   notice.className = kind;
+  if (focus) {
+    notice.scrollIntoView?.({ block: "nearest" });
+    notice.focus?.({ preventScroll: true });
+  }
 }
 
 function renderRuntimeStatus() {
@@ -121,7 +125,7 @@ async function recoverSettings() {
     await loadStatus();
     setNotice(data.message, "success");
   } catch (error) {
-    setNotice(error.message, "error");
+    setNotice(error.message, "error", { focus: true });
   } finally {
     recoverSettingsButton.disabled = !confirmSettingsRecovery.checked;
   }
@@ -319,7 +323,7 @@ function reconnectWhileRestarting(observedOutage = false) {
   const scheduleProbe = () => {
     if (Date.now() >= deadline) {
       restarting = false;
-      setNotice("Timed out waiting for Alloy to restart. Check the App logs and reload this page.", "error");
+      setNotice("Timed out waiting for Alloy to restart. Check the App logs and reload this page.", "error", { focus: true });
       setButtonsDisabled(false);
       scheduleFleetHealthPoll();
       return;
@@ -406,7 +410,7 @@ async function save(restart) {
     }
     return true;
   } catch (error) {
-    setNotice(error.message, "error");
+    setNotice(error.message, "error", { focus: true });
     return false;
   } finally {
     if (!keepButtonsDisabled) {
@@ -417,7 +421,7 @@ async function save(restart) {
 
 async function generateFleetReference() {
   if (configDirty || !configApplied) {
-    setNotice("Save & restart to apply these settings before generating the Fleet starter pipeline.", "error");
+    setNotice("Save & restart to apply these settings before generating the Fleet starter pipeline.", "error", { focus: true });
     return;
   }
   setNotice("Generating Fleet starter pipeline\u2026");
@@ -442,7 +446,7 @@ async function generateFleetReference() {
       "success",
     );
   } catch (error) {
-    setNotice(error.message, "error");
+    setNotice(error.message, "error", { focus: true });
   }
 }
 
@@ -471,7 +475,7 @@ modeChoices.forEach((choice) => choice.addEventListener("change", () => {
 }));
 wizardModeNext.addEventListener("click", () => {
   if (!modeSelect.value) {
-    setNotice("Choose Fleet Management or Local configuration to continue.", "error");
+    setNotice("Choose Fleet Management or Local configuration to continue.", "error", { focus: true });
     return;
   }
   if (manualToggle.checked) {

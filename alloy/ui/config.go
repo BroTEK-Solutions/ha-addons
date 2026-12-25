@@ -124,25 +124,26 @@ func localInactiveTelemetryError(options map[string]any, hostProcessesActive boo
 	var actions []string
 	if optionHasValue(options, "prometheus_url") {
 		metricSwitches := []string{
-			"Host metrics",
-			"Home Assistant Core metrics",
-			"Alloy self-monitoring metrics",
-			"S.M.A.R.T. disk metrics",
+			settingLabel("host_metrics"),
+			settingLabel("homeassistant_metrics"),
+			settingLabel("alloy_metrics"),
+			settingLabel("smart_metrics"),
 		}
 		if hostProcessesActive {
-			metricSwitches = append(metricSwitches, "Host process metrics")
+			metricSwitches = append(metricSwitches, settingLabel("process_metrics"))
 		}
 		actions = append(actions, "a metric source ("+joinWithOr(metricSwitches)+")")
 	}
 	if optionHasValue(options, "tempo_url") {
-		actions = append(actions, "Receive and forward OTLP traces")
+		actions = append(actions, settingLabel("traces_enabled"))
 	}
 	if optionHasValue(options, "pyroscope_url") {
-		actions = append(actions, "Profile Alloy itself")
+		actions = append(actions, settingLabel("alloy_profiling"))
 	}
 	return fmt.Errorf(
-		"Local configuration would not send any telemetry: turn on %s, or add Additional Alloy configuration",
+		"Local configuration would not send any telemetry: turn on %s, or add %s",
 		joinWithOr(actions),
+		settingLabel("additional_config"),
 	)
 }
 
@@ -170,13 +171,13 @@ func validateModeRequirements(options map[string]any) error {
 	switch mode {
 	case "fleet":
 		if !optionHasValue(options, "fleet_url") {
-			return errors.New("Fleet Management requires its service URL")
+			return fmt.Errorf("Fleet Management requires %s", settingLabel("fleet_url"))
 		}
 		if !optionHasValue(options, "fleet_username") {
-			return errors.New("Fleet Management requires its numeric username")
+			return fmt.Errorf("Fleet Management requires the numeric %s", settingLabel("fleet_username"))
 		}
 		if !optionHasValue(options, "gcloud_rw_api_key") && !optionHasValue(options, "fleet_password") {
-			return errors.New("Fleet Management requires the Grafana Cloud read/write API key")
+			return fmt.Errorf("Fleet Management requires the %s", settingLabel("gcloud_rw_api_key"))
 		}
 	case "local":
 		hasDestination := false
@@ -190,39 +191,31 @@ func validateModeRequirements(options map[string]any) error {
 			return errors.New("Local configuration requires at least one Loki, Prometheus, Tempo, or Pyroscope destination")
 		}
 		if optionEnabled(options, "traces_enabled") && !optionHasValue(options, "tempo_url") {
-			return errors.New("receiving traces requires a Tempo endpoint")
+			return fmt.Errorf("%s requires a %s", settingLabel("traces_enabled"), settingLabel("tempo_url"))
 		}
 		if optionEnabled(options, "alloy_profiling") && !optionHasValue(options, "pyroscope_url") {
-			return errors.New("Alloy profiling requires a Pyroscope endpoint")
+			return fmt.Errorf("%s requires a %s", settingLabel("alloy_profiling"), settingLabel("pyroscope_url"))
 		}
 		if optionEnabled(options, "homeassistant_metrics") && !optionHasValue(options, "prometheus_url") {
-			return errors.New("Home Assistant metrics require a Prometheus endpoint")
+			return fmt.Errorf("%s require a %s", settingLabel("homeassistant_metrics"), settingLabel("prometheus_url"))
 		}
 		if optionEnabled(options, "smart_metrics") && !optionHasValue(options, "prometheus_url") {
-			return errors.New("S.M.A.R.T. metrics require a Prometheus endpoint")
+			return fmt.Errorf("%s require a %s", settingLabel("smart_metrics"), settingLabel("prometheus_url"))
 		}
 		hostProcessesActive := currentHostProcessStatus().Active
 		// Only where the pipeline can exist, matching init-alloy: a stale
 		// selection in an App without host process visibility is ignored.
 		if optionEnabled(options, "process_metrics") && hostProcessesActive && !optionHasValue(options, "prometheus_url") {
-			return errors.New("host process metrics require a Prometheus endpoint")
+			return fmt.Errorf("%s require a %s", settingLabel("process_metrics"), settingLabel("prometheus_url"))
 		}
 		if !localTelemetryActive(options, hostProcessesActive) && !hasNonBlankAdditionalConfig(options) {
 			return localInactiveTelemetryError(options, hostProcessesActive)
 		}
-		for _, auth := range []struct {
-			prefix string
-			label  string
-		}{
-			{"loki", "Loki"},
-			{"prometheus", "Prometheus"},
-			{"tempo", "Tempo"},
-			{"pyroscope", "Pyroscope"},
-		} {
-			username := optionHasValue(options, auth.prefix+"_username")
-			password := optionHasValue(options, auth.prefix+"_password")
+		for _, prefix := range []string{"loki", "prometheus", "tempo", "pyroscope"} {
+			username := optionHasValue(options, prefix+"_username")
+			password := optionHasValue(options, prefix+"_password")
 			if username != password {
-				return errors.New(auth.label + " username and password must be set together")
+				return fmt.Errorf("%s and %s must be set together", settingLabel(prefix+"_username"), settingLabel(prefix+"_password"))
 			}
 		}
 	default:

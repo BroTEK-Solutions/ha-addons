@@ -87,7 +87,19 @@ const form = {
   addEventListener(event, listener) { formListeners[event] = listener; },
   reportValidity() { return true; },
 };
-const notice = { textContent: "", className: "" };
+const notice = {
+  textContent: "",
+  className: "",
+  scrollIntoView(options) {
+    noticeScrolls.push(options);
+  },
+  focus(options) {
+    noticeFocuses.push(options);
+    globalThis.document.activeElement = notice;
+  },
+};
+const noticeScrolls = [];
+const noticeFocuses = [];
 const runtimeStatus = { textContent: "", hidden: true };
 const legacyWarning = { hidden: false };
 const fleetReference = { hidden: true };
@@ -184,6 +196,7 @@ let settingsUnreadable = false;
 form.reset = () => { manualToggle.checked = false; manualField.value = ""; };
 
 globalThis.document = {
+  activeElement: null,
   querySelector(selector) {
     if (selector === "#config-form") return form;
     if (selector === "#notice") return notice;
@@ -255,6 +268,7 @@ globalThis.location = { hostname: "example.ui.nabu.casa", reload() { reloadCount
 globalThis.window = { scrollTo() {} };
 let statusFixture = null;
 let configGetOverride = null;
+let configPostOverride = null;
 const rawSetTimeout = globalThis.setTimeout;
 const rawClearTimeout = globalThis.clearTimeout;
 const activeBackgroundTimers = new Set();
@@ -282,6 +296,9 @@ globalThis.fetch = async (url, options = {}) => {
   if (url === "api/restart") return restartResponses[restartOutcome];
   if (url === "api/config" && options.method !== "POST" && configGetOverride) {
     return configGetOverride();
+  }
+  if (url === "api/config" && options.method === "POST" && configPostOverride) {
+    return configPostOverride();
   }
   if (url === "api/config" && options.method !== "POST" && settingsUnreadable) {
     return { ok: false, json: async () => ({ message: "Saved settings cannot be read" }) };
@@ -861,6 +878,107 @@ try {
   }
 
   console.log("PASS: AC1..AC5 save confirmation, pending restart, reconnect polling, and status polling verified");
+
+  // --- Regression tests for #475 (AC1..AC3) ---
+  assert.match(html, /<div id="notice"[^>]*tabindex="-1"/, "AC1: #notice must be programmatically focusable with tabindex=-1");
+  assert.match(css, /#notice\.error\s*\{[^}]*white-space:\s*pre-wrap/, "AC3: #notice.error must preserve line breaks with white-space: pre-wrap");
+  assert.match(css, /#notice\.error\s*\{[^}]*font-family:[^;}]*monospace/, "AC3: #notice.error must use a monospace font");
+
+  const sentinelActiveElement = { tagName: "BODY" };
+
+  // AC2: Error from initial page load must not move focus or scroll to #notice.
+  configFixture = null;
+  statusFixture = {
+    alloy_ready: true, alloy_healthy: true, safe_mode: false, manual_override: false,
+    recovery_available: false, settings_readable: false, host_processes: { variant: false, active: false },
+  };
+  configGetOverride = async () => ({
+    ok: false,
+    status: 502,
+    json: async () => ({ ok: false, message: "Saved settings cannot be read" }),
+  });
+  configPostOverride = null;
+  noticeScrolls.length = 0;
+  noticeFocuses.length = 0;
+  globalThis.document.activeElement = sentinelActiveElement;
+  await bootFreshApp();
+  assert.equal(notice.className, "error", "AC2: initial load failure must still show error notice");
+  assert.equal(globalThis.document.activeElement, sentinelActiveElement, "AC2: initial load error must not move focus");
+  assert.equal(noticeFocuses.length, 0, "AC2: initial load error must not call notice.focus");
+  assert.equal(noticeScrolls.length, 0, "AC2: initial load error must not scroll to notice");
+
+  // AC1: Rejected Save or Save & restart scrolls notice into view and focuses it
+  // across local, Fleet, manual override, and legacy-hybrid choosing a mode.
+  configGetOverride = null;
+  statusFixture = {
+    alloy_ready: true, alloy_healthy: true, safe_mode: false, manual_override: false,
+    recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false },
+  };
+  const rejectedSaveCases = [
+    {
+      name: "local",
+      config: { options: { operation_mode: "local", loki_url: "https://logs.example/push" }, secrets: {}, mode: "local", mode_configured: true, legacy_hybrid: false, restart_required: false },
+      chooseMode: false,
+      restart: false,
+      message: "Loki push endpoint is not a valid HTTP(S) URL",
+    },
+    {
+      name: "fleet",
+      config: { options: { operation_mode: "fleet", fleet_url: "https://fleet.example", fleet_username: "123" }, secrets: { gcloud_rw_api_key: true }, mode: "fleet", mode_configured: true, legacy_hybrid: false, restart_required: false },
+      chooseMode: false,
+      restart: true,
+      message: "Collector attributes entries must use non-empty key=value pairs",
+    },
+    {
+      name: "manual",
+      config: { options: { manual_config_enabled: true, manual_config: "INVALID" }, secrets: {}, mode: "local", mode_configured: false, legacy_hybrid: false, restart_required: false },
+      chooseMode: false,
+      restart: false,
+      message: "Alloy rejected candidate:\nError: /tmp/config.alloy:1:1: unexpected identifier",
+    },
+    {
+      name: "legacy-hybrid",
+      config: { options: { fleet_url: "https://fleet.example", loki_url: "https://logs.example/push" }, secrets: {}, mode: "legacy-hybrid", mode_configured: false, legacy_hybrid: true, restart_required: false },
+      chooseMode: true,
+      restart: true,
+      message: "Loki push endpoint is not a valid HTTP(S) URL",
+    },
+  ];
+
+  for (const tc of rejectedSaveCases) {
+    configFixture = tc.config;
+    configPostOverride = async () => ({
+      ok: false,
+      status: 400,
+      json: async () => ({ ok: false, message: tc.message }),
+    });
+    await bootFreshApp();
+    if (tc.chooseMode) {
+      assert.equal(modeStep.hidden, false, "AC1: legacy-hybrid user must start on mode selection");
+      modeSelect.value = "local";
+      modeSelect.checked = true;
+      modeListeners.change();
+      wizardListeners["next:click"]();
+      assert.equal(configHeading.hidden, false, "AC1: choosing a mode must advance legacy-hybrid user to config step");
+    }
+    noticeScrolls.length = 0;
+    noticeFocuses.length = 0;
+    globalThis.document.activeElement = tc.restart ? saveRestartButton : saveButton;
+    if (tc.restart) {
+      saveAndRestart();
+    } else {
+      formListeners.submit({ preventDefault() {} });
+    }
+    await settle();
+    assert.equal(notice.className, "error", `AC1 (${tc.name}): rejected save must display error notice`);
+    assert.equal(notice.textContent, tc.message, `AC1 (${tc.name}): notice must preserve exact error message`);
+    assert.equal(globalThis.document.activeElement, notice, `AC1 (${tc.name}): notice must receive focus after rejected save`);
+    assert.ok(noticeFocuses.length >= 1, `AC1 (${tc.name}): notice.focus must be called`);
+    assert.ok(noticeScrolls.length >= 1, `AC1 (${tc.name}): notice.scrollIntoView must be called`);
+  }
+  configPostOverride = null;
+
+  console.log("PASS: #475 notice focus, scroll, and initial-load non-focus verified");
 } finally {
   fakeTimers.clear();
   clearBackgroundTimers();

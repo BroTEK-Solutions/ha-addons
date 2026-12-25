@@ -65,7 +65,7 @@ func TestProcessMetricsNeedAPrometheusEndpointWhereVisible(t *testing.T) {
 		t.Fatalf("stale selection without visibility rejected: %v", err)
 	}
 	t.Setenv("ALLOY_HOST_PID", "true")
-	if err := validateModeRequirements(settings); err == nil || !strings.Contains(err.Error(), "Prometheus endpoint") {
+	if err := validateModeRequirements(settings); err == nil || !strings.Contains(err.Error(), "Prometheus remote-write endpoint") {
 		t.Fatalf("visible selection without Prometheus: err = %v", err)
 	}
 }

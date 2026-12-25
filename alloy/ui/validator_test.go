@@ -222,3 +222,333 @@ cp "${@: -1}" "` + configCopy + `"
 		}
 	}
 }
+
+func TestValidationErrorsUseFormLabelsPresentInIndexHTML(t *testing.T) {
+	indexBytes, err := os.ReadFile("static/index.html")
+	if err != nil {
+		t.Fatalf("read static/index.html: %v", err)
+	}
+	indexHTML := string(indexBytes)
+
+	for key, label := range settingLabels {
+		if !strings.Contains(indexHTML, ">"+label+"</label>") && !strings.Contains(indexHTML, "> "+label+"</label>") {
+			t.Fatalf("settingLabels[%q] = %q not found verbatim as a <label> in static/index.html", key, label)
+		}
+	}
+
+	dir := t.TempDir()
+	alloy := filepath.Join(dir, "alloy")
+	if err := os.WriteFile(alloy, []byte("#!/usr/bin/env bash\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	validator := newAlloyValidator("../rootfs/usr/share/alloy/generate-config.sh", alloy, "")
+
+	cases := []struct {
+		name         string
+		hostPID      string
+		settings     map[string]any
+		wantLabels   []string
+		forbidTokens []string
+	}{
+		{
+			name: "Loki push endpoint",
+			settings: map[string]any{
+				"operation_mode": "local",
+				"loki_url":       "https://logs.example/has space",
+			},
+			wantLabels:   []string{"Loki push endpoint"},
+			forbidTokens: []string{"loki_url"},
+		},
+		{
+			name: "Prometheus remote-write endpoint",
+			settings: map[string]any{
+				"operation_mode": "local",
+				"prometheus_url": "https://prom.example/has space",
+			},
+			wantLabels:   []string{"Prometheus remote-write endpoint"},
+			forbidTokens: []string{"prometheus_url"},
+		},
+		{
+			name: "Tempo OTLP HTTP endpoint",
+			settings: map[string]any{
+				"operation_mode": "local",
+				"loki_url":       "https://logs.example/push",
+				"tempo_url":      "https://tempo.example/has space",
+			},
+			wantLabels:   []string{"Tempo OTLP HTTP endpoint"},
+			forbidTokens: []string{"tempo_url"},
+		},
+		{
+			name: "Pyroscope endpoint",
+			settings: map[string]any{
+				"operation_mode": "local",
+				"loki_url":       "https://logs.example/push",
+				"pyroscope_url":  "https://pyro.example/has space",
+			},
+			wantLabels:   []string{"Pyroscope endpoint"},
+			forbidTokens: []string{"pyroscope_url"},
+		},
+		{
+			name: "Fleet Management URL",
+			settings: map[string]any{
+				"operation_mode":    "fleet",
+				"fleet_url":         "https://fleet.example/has space",
+				"fleet_username":    "123",
+				"gcloud_rw_api_key": "secret",
+			},
+			wantLabels:   []string{"Fleet Management URL"},
+			forbidTokens: []string{"fleet_url"},
+		},
+		{
+			name: "Logs tenant or username",
+			settings: map[string]any{
+				"operation_mode": "local",
+				"loki_url":       "https://logs.example/push",
+				"loki_username":  `bad"user`,
+				"loki_password":  "secret",
+			},
+			wantLabels:   []string{"Logs tenant or username"},
+			forbidTokens: []string{"loki_username"},
+		},
+		{
+			name: "Metrics tenant or username",
+			settings: map[string]any{
+				"operation_mode":      "local",
+				"prometheus_url":      "https://prom.example/push",
+				"prometheus_username": `bad"user`,
+				"prometheus_password": "secret",
+			},
+			wantLabels:   []string{"Metrics tenant or username"},
+			forbidTokens: []string{"prometheus_username"},
+		},
+		{
+			name: "Traces tenant or username",
+			settings: map[string]any{
+				"operation_mode": "local",
+				"tempo_url":      "https://tempo.example/otlp",
+				"traces_enabled": true,
+				"tempo_username": `bad"user`,
+				"tempo_password": "secret",
+			},
+			wantLabels:   []string{"Traces tenant or username"},
+			forbidTokens: []string{"tempo_username"},
+		},
+		{
+			name: "Profiles tenant or username",
+			settings: map[string]any{
+				"operation_mode":     "local",
+				"pyroscope_url":      "https://pyro.example",
+				"alloy_profiling":    true,
+				"pyroscope_username": `bad"user`,
+				"pyroscope_password": "secret",
+			},
+			wantLabels:   []string{"Profiles tenant or username"},
+			forbidTokens: []string{"pyroscope_username"},
+		},
+		{
+			name: "Fleet Management username",
+			settings: map[string]any{
+				"operation_mode":    "fleet",
+				"fleet_url":         "https://fleet.example",
+				"fleet_username":    `bad"user`,
+				"gcloud_rw_api_key": "secret",
+			},
+			wantLabels:   []string{"Fleet Management username"},
+			forbidTokens: []string{"fleet_username"},
+		},
+		{
+			name: "Collector display name",
+			settings: map[string]any{
+				"operation_mode":       "fleet",
+				"fleet_url":            "https://fleet.example",
+				"fleet_username":       "123",
+				"gcloud_rw_api_key":    "secret",
+				"fleet_collector_name": `bad"collector`,
+			},
+			wantLabels:   []string{"Collector display name"},
+			forbidTokens: []string{"fleet_collector_name"},
+		},
+		{
+			name: "Instance name",
+			settings: map[string]any{
+				"operation_mode": "local",
+				"loki_url":       "https://logs.example/push",
+				"instance_name":  `bad"instance`,
+			},
+			wantLabels:   []string{"Instance name"},
+			forbidTokens: []string{"instance_name"},
+		},
+		{
+			name: "Collector attributes malformed",
+			settings: map[string]any{
+				"operation_mode":    "fleet",
+				"fleet_url":         "https://fleet.example",
+				"fleet_username":    "123",
+				"gcloud_rw_api_key": "secret",
+				"fleet_attributes":  "foo",
+			},
+			wantLabels:   []string{"Collector attributes"},
+			forbidTokens: []string{"fleet_attributes"},
+		},
+		{
+			name: "Collector attributes reserved key",
+			settings: map[string]any{
+				"operation_mode":    "fleet",
+				"fleet_url":         "https://fleet.example",
+				"fleet_username":    "123",
+				"gcloud_rw_api_key": "secret",
+				"fleet_attributes":  "ha_addon_instance=other",
+			},
+			wantLabels:   []string{"Collector attributes"},
+			forbidTokens: []string{"fleet_attributes"},
+		},
+		{
+			name: "Collector attributes quote",
+			settings: map[string]any{
+				"operation_mode":    "fleet",
+				"fleet_url":         "https://fleet.example",
+				"fleet_username":    "123",
+				"gcloud_rw_api_key": "secret",
+				"fleet_attributes":  `env="home"`,
+			},
+			wantLabels:   []string{"Collector attributes"},
+			forbidTokens: []string{"fleet_attributes"},
+		},
+		{
+			name: "missing Fleet Management URL",
+			settings: map[string]any{
+				"operation_mode":    "fleet",
+				"fleet_username":    "123",
+				"gcloud_rw_api_key": "secret",
+			},
+			wantLabels: []string{"Fleet Management URL"},
+		},
+		{
+			name: "missing Fleet Management username",
+			settings: map[string]any{
+				"operation_mode":    "fleet",
+				"fleet_url":         "https://fleet.example",
+				"gcloud_rw_api_key": "secret",
+			},
+			wantLabels: []string{"Fleet Management username"},
+		},
+		{
+			name: "missing Grafana Cloud read/write API key",
+			settings: map[string]any{
+				"operation_mode": "fleet",
+				"fleet_url":      "https://fleet.example",
+				"fleet_username": "123",
+			},
+			wantLabels: []string{"Grafana Cloud read/write API key"},
+		},
+		{
+			name: "traces enabled without Tempo OTLP HTTP endpoint",
+			settings: map[string]any{
+				"operation_mode": "local",
+				"loki_url":       "https://logs.example/push",
+				"traces_enabled": true,
+			},
+			wantLabels: []string{"Receive and forward OTLP traces", "Tempo OTLP HTTP endpoint"},
+		},
+		{
+			name: "profiling enabled without Pyroscope endpoint",
+			settings: map[string]any{
+				"operation_mode":  "local",
+				"loki_url":        "https://logs.example/push",
+				"alloy_profiling": true,
+			},
+			wantLabels: []string{"Profile Alloy itself", "Pyroscope endpoint"},
+		},
+		{
+			name: "Home Assistant metrics without Prometheus remote-write endpoint",
+			settings: map[string]any{
+				"operation_mode":        "local",
+				"loki_url":              "https://logs.example/push",
+				"homeassistant_metrics": true,
+			},
+			wantLabels: []string{"Home Assistant Core metrics", "Prometheus remote-write endpoint"},
+		},
+		{
+			name: "S.M.A.R.T. metrics without Prometheus remote-write endpoint",
+			settings: map[string]any{
+				"operation_mode": "local",
+				"loki_url":       "https://logs.example/push",
+				"smart_metrics":  true,
+			},
+			wantLabels: []string{"S.M.A.R.T. disk metrics", "Prometheus remote-write endpoint"},
+		},
+		{
+			name:    "Host process metrics without Prometheus remote-write endpoint",
+			hostPID: "true",
+			settings: map[string]any{
+				"operation_mode":  "local",
+				"loki_url":        "https://logs.example/push",
+				"process_metrics": true,
+			},
+			wantLabels: []string{"Host process metrics", "Prometheus remote-write endpoint"},
+		},
+		{
+			name: "paired Logs credentials",
+			settings: map[string]any{
+				"operation_mode": "local",
+				"loki_url":       "https://logs.example/push",
+				"loki_username":  "123",
+			},
+			wantLabels: []string{"Logs tenant or username", "Logs token"},
+		},
+		{
+			name: "paired Metrics credentials",
+			settings: map[string]any{
+				"operation_mode":      "local",
+				"prometheus_url":      "https://prom.example/push",
+				"prometheus_username": "123",
+			},
+			wantLabels: []string{"Metrics tenant or username", "Metrics token"},
+		},
+		{
+			name: "paired Traces credentials",
+			settings: map[string]any{
+				"operation_mode": "local",
+				"tempo_url":      "https://tempo.example/otlp",
+				"traces_enabled": true,
+				"tempo_username": "123",
+			},
+			wantLabels: []string{"Traces tenant or username", "Traces token"},
+		},
+		{
+			name: "paired Profiles credentials",
+			settings: map[string]any{
+				"operation_mode":     "local",
+				"pyroscope_url":      "https://pyro.example",
+				"alloy_profiling":    true,
+				"pyroscope_username": "123",
+			},
+			wantLabels: []string{"Profiles tenant or username", "Profiles token"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("ALLOY_HOST_PID", tc.hostPID)
+			for _, label := range tc.wantLabels {
+				if !strings.Contains(indexHTML, ">"+label+"</label>") && !strings.Contains(indexHTML, "> "+label+"</label>") {
+					t.Fatalf("form label %q not found in static/index.html", label)
+				}
+			}
+			err := validator.Validate(context.Background(), tc.settings)
+			if err == nil {
+				t.Fatalf("Validate() = nil, want error mentioning %v", tc.wantLabels)
+			}
+			for _, label := range tc.wantLabels {
+				if !strings.Contains(err.Error(), label) {
+					t.Errorf("Validate() error = %q, want form label %q", err.Error(), label)
+				}
+			}
+			for _, forbid := range tc.forbidTokens {
+				if strings.Contains(err.Error(), forbid) {
+					t.Errorf("Validate() error = %q, must not expose raw setting key %q", err.Error(), forbid)
+				}
+			}
+		})
+	}
+}
