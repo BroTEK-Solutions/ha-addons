@@ -33,19 +33,6 @@ setup:
     uv sync --locked
     command -v docker >/dev/null 2>&1 || printf 'setup: docker absent - the image lanes in `just ci` will fail\n' >&2
 
-# Prepare the locked source toolchain for Cursor without running the test suites.
-[script('bash')]
-cloud-bootstrap: setup
-    set -euo pipefail
-    scratch="$(mktemp -d)"
-    trap 'rm -rf -- "$scratch"' EXIT
-    for module in {{ go_source_modules }}; do
-        output="$scratch/$module"
-        mkdir -p "$output"
-        (cd "$module" && go test -c -o "$output/" ./...)
-    done
-    uv run --locked yamllint --version
-
 # Format Python, Go and this justfile in place, then refresh generated copies.
 [group('check')]
 fmt: && gen
@@ -74,6 +61,7 @@ lint:
     uv run --locked ruff check .
     uv run --locked yamllint --strict .
     shellcheck -x --source-path=SCRIPTDIR \
+        scripts/cloud-environment-setup.sh \
         shared/lib/ha-validate.sh \
         tests/shared_validate_lib_test.sh \
         alloy/rootfs/usr/share/alloy/generate-config.sh \

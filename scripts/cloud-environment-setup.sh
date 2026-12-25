@@ -5,33 +5,8 @@
 
 set -Eeuo pipefail
 
-if ((EUID == 0)); then
-  readonly NPM_PREFIX="/usr/local"
-else
-  readonly NPM_PREFIX="${HOME}/.local"
-fi
-readonly NPM_BIN="${NPM_PREFIX}/bin"
-
 log() {
   printf 'cloud setup: %s\n' "$*"
-}
-
-persist_user_path() {
-  mkdir -p "${NPM_BIN}"
-
-  case ":${PATH}:" in
-    *":${NPM_BIN}:"*) ;;
-    *) export PATH="${NPM_BIN}:${PATH}" ;;
-  esac
-
-  # Codex setup and agent commands run in separate shells. Claude's cached
-  # setup also retains files, not shell exports. Persist a user-local prefix;
-  # /usr/local/bin is already on PATH when Claude runs this script as root.
-  if [[ "${NPM_PREFIX}" == "${HOME}/.local" ]]; then
-    local path_line="export PATH=\"\$HOME/.local/bin:\$PATH\""
-    touch "${HOME}/.bashrc"
-    grep -Fqx "${path_line}" "${HOME}/.bashrc" || printf '\n%s\n' "${path_line}" >> "${HOME}/.bashrc"
-  fi
 }
 
 install_os_tools() {
@@ -106,7 +81,6 @@ main() {
   local repo_root
   repo_root="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
   cd "${repo_root}"
-  persist_user_path
   install_os_tools
   verify_uv
   download_go_modules
