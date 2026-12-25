@@ -143,8 +143,15 @@ func addObservation(total **float64, value float64) {
 }
 
 var safeCheckTypes = map[string]string{
-	"browser": "Browser", "dns": "DNS", "http": "HTTP", "k6": "Browser",
-	"multihttp": "MultiHTTP", "ping": "Ping", "traceroute": "Traceroute",
+	"browser":    "Browser",
+	"dns":        "DNS",
+	"grpc":       "gRPC",
+	"http":       "HTTP",
+	"multihttp":  "MultiHTTP",
+	"ping":       "Ping",
+	"scripted":   "Scripted",
+	"tcp":        "TCP",
+	"traceroute": "Traceroute",
 }
 
 func summarizeMetrics(samples []sample, now time.Time) diagnostics {
@@ -195,7 +202,9 @@ func summarizeMetrics(samples []sample, now time.Time) diagnostics {
 	for _, item := range checks {
 		result.Checks = append(result.Checks, *item)
 	}
-	sort.Slice(result.Checks, func(i, j int) bool { return result.Checks[i].Type < result.Checks[j].Type })
+	sort.Slice(result.Checks, func(i, j int) bool {
+		return strings.ToLower(result.Checks[i].Type) < strings.ToLower(result.Checks[j].Type)
+	})
 	return result
 }
 
