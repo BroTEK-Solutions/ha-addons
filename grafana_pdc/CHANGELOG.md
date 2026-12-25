@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.1](https://github.com/BroTEK-Solutions/ha-addons/compare/grafana-pdc-v1.4.0...grafana-pdc-v1.4.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* preserve 30s s6 restart backoff across companion services ([#493](https://github.com/BroTEK-Solutions/ha-addons/issues/493)) ([b4cf7e9](https://github.com/BroTEK-Solutions/ha-addons/commit/b4cf7e9cfe1da3a46e7e27fca23672a93028b0e9))
+* **ui:** add document language, table header scope, and status live regions ([#495](https://github.com/BroTEK-Solutions/ha-addons/issues/495)) ([9540748](https://github.com/BroTEK-Solutions/ha-addons/commit/9540748f13d9d712a92ae653c6ed17502424d8e8))
+
 ## [1.4.0](https://github.com/BroTEK-Solutions/ha-addons/compare/grafana-pdc-v1.3.2...grafana-pdc-v1.4.0) (2026-12-20)
 
 
