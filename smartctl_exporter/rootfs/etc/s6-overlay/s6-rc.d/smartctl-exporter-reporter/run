@@ -7,6 +7,31 @@ set -euo pipefail
 
 OPTIONS_FILE="${OPTIONS_FILE:-/data/options.json}"
 REPORTER_BIN="${REPORTER_BIN:-/usr/bin/ha-reporter}"
+RESTART_BACKOFF_MARKER="${RESTART_BACKOFF_MARKER:-/run/smartctl-exporter-reporter-restart-backoff}"
+RESTART_BACKOFF_SECONDS="${RESTART_BACKOFF_SECONDS:-30}"
+
+# Back off after a crash before restarting the reporter. Sleep in the
+# background and trap TERM/INT so stopping the App during backoff exits
+# immediately rather than waiting for the full delay.
+if [ -e "${RESTART_BACKOFF_MARKER}" ]; then
+    rm -f "${RESTART_BACKOFF_MARKER}"
+    printf 'smartctl-exporter-reporter: waiting %ss before restarting after previous failure.\n' "${RESTART_BACKOFF_SECONDS}" >&2
+    sleep_pid=""
+    stop_backoff() {
+        local pid="${sleep_pid:-${!:-}}"
+        if [ -n "${pid}" ]; then
+            kill "${pid}" 2>/dev/null || true
+            wait "${pid}" 2>/dev/null || true
+        fi
+        exit 0
+    }
+    trap stop_backoff TERM INT
+    sleep "${RESTART_BACKOFF_SECONDS}" &
+    sleep_pid=$!
+    wait "${sleep_pid}" || true
+    trap - TERM INT
+fi
+
 REPORTER_APP=smartctl_exporter
 # A fresh data directory has no options file. Existing files must decode:
 # unreadable/malformed options must not silently override a configured false.

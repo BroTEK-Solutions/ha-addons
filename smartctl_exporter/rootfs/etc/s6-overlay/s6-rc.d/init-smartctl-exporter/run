@@ -6,6 +6,9 @@ set -euo pipefail
 
 OPTIONS_FILE="${OPTIONS_FILE:-/data/options.json}"
 STATE_DIR="${STATE_DIR:-/run/smartctl-exporter}"
+REPORTER_RESTART_BACKOFF_MARKER="${REPORTER_RESTART_BACKOFF_MARKER:-/run/smartctl-exporter-reporter-restart-backoff}"
+
+rm -f "${REPORTER_RESTART_BACKOFF_MARKER}"
 
 SERVICE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../../../usr/share/smartctl-exporter/options.sh

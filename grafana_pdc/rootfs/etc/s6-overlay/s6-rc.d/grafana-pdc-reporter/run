@@ -3,13 +3,40 @@
 # Publishes the connector's health to Home Assistant over MQTT. This is a side
 # channel and must never be able to disturb the tunnel, so it runs as its own
 # service and stays quiet when no MQTT broker is configured.
+OPTIONS_FILE="${OPTIONS_FILE:-/data/options.json}"
+REPORTER_BIN="${REPORTER_BIN:-/usr/bin/ha-reporter}"
+RESTART_BACKOFF_MARKER="${RESTART_BACKOFF_MARKER:-/run/grafana-pdc-reporter-restart-backoff}"
+RESTART_BACKOFF_SECONDS="${RESTART_BACKOFF_SECONDS:-30}"
+
+# Back off after a crash before restarting the reporter. Sleep in the
+# background and trap TERM/INT so stopping the App during backoff exits
+# immediately rather than waiting for the full delay.
+if [ -e "${RESTART_BACKOFF_MARKER}" ]; then
+    rm -f "${RESTART_BACKOFF_MARKER}"
+    bashio::log.warning "Waiting ${RESTART_BACKOFF_SECONDS}s before restarting grafana-pdc-reporter after previous failure."
+    sleep_pid=""
+    stop_backoff() {
+        local pid="${sleep_pid:-${!:-}}"
+        if [ -n "${pid}" ]; then
+            kill "${pid}" 2>/dev/null || true
+            wait "${pid}" 2>/dev/null || true
+        fi
+        exit 0
+    }
+    trap stop_backoff TERM INT
+    sleep "${RESTART_BACKOFF_SECONDS}" &
+    sleep_pid=$!
+    wait "${sleep_pid}" || true
+    trap - TERM INT
+fi
+
 REPORTER_APP=grafana_pdc
 # A fresh data directory has no options file. Existing files must decode:
 # unreadable/malformed options must not silently override a configured false.
 REPORTER_MQTT_ENABLED=true
-if [[ -e /data/options.json || -L /data/options.json ]]; then
+if [[ -e "${OPTIONS_FILE}" || -L "${OPTIONS_FILE}" ]]; then
     # Preserve false: jq's // operator would replace it with true.
-    REPORTER_MQTT_ENABLED="$(jq -r 'if has("mqtt_enabled") then .mqtt_enabled else true end' /data/options.json)" || exit 1
+    REPORTER_MQTT_ENABLED="$(jq -r 'if has("mqtt_enabled") then .mqtt_enabled else true end' "${OPTIONS_FILE}")" || exit 1
 fi
 export REPORTER_APP REPORTER_MQTT_ENABLED
-exec /usr/bin/ha-reporter
+exec "${REPORTER_BIN}"

@@ -5,4 +5,30 @@
 # Only the reporter needs Supervisor service access.
 unset SUPERVISOR_TOKEN HASSIO_TOKEN
 
-exec /usr/bin/grafana-pdc-ui
+UI_BIN="${UI_BIN:-/usr/bin/grafana-pdc-ui}"
+RESTART_BACKOFF_MARKER="${RESTART_BACKOFF_MARKER:-/run/grafana-pdc-ui-restart-backoff}"
+RESTART_BACKOFF_SECONDS="${RESTART_BACKOFF_SECONDS:-30}"
+
+# Back off after a crash before restarting the status page. Sleep in the
+# background and trap TERM/INT so stopping the App during backoff exits
+# immediately rather than waiting for the full delay.
+if [ -e "${RESTART_BACKOFF_MARKER}" ]; then
+    rm -f "${RESTART_BACKOFF_MARKER}"
+    bashio::log.warning "Waiting ${RESTART_BACKOFF_SECONDS}s before restarting grafana-pdc-ui after previous failure."
+    sleep_pid=""
+    stop_backoff() {
+        local pid="${sleep_pid:-${!:-}}"
+        if [ -n "${pid}" ]; then
+            kill "${pid}" 2>/dev/null || true
+            wait "${pid}" 2>/dev/null || true
+        fi
+        exit 0
+    }
+    trap stop_backoff TERM INT
+    sleep "${RESTART_BACKOFF_SECONDS}" &
+    sleep_pid=$!
+    wait "${sleep_pid}" || true
+    trap - TERM INT
+fi
+
+exec "${UI_BIN}"
