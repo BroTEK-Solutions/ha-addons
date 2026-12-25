@@ -9,6 +9,7 @@ set -u
 
 ADDON_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 INIT="${ADDON_ROOT}/rootfs/etc/s6-overlay/s6-rc.d/init-alloy/run"
+RUN="${ADDON_ROOT}/rootfs/etc/s6-overlay/s6-rc.d/alloy/run"
 FINISH="${ADDON_ROOT}/rootfs/etc/s6-overlay/s6-rc.d/alloy/finish"
 GENERATOR="${ADDON_ROOT}/rootfs/usr/share/alloy/generate-config.sh"
 FAILS=0
@@ -85,12 +86,14 @@ run_init() {
     # Both default to unset, which is what the standard App always sees.
     printf '%s' "${3:-}" >"${slot}/in.variant"
     printf '%s' "${4:-}" >"${slot}/in.hostpid"
+    printf '%s' "${5:-}" >"${slot}/in.marker"
     # Placeholders: the recording pass evaluates the checks too, and its verdicts
     # are discarded. They only have to be well-formed enough not to abort it.
     RUN_RC=0
     RUN_OUT=""
     RUN_CONFIG=""
     RUN_SETTINGS="{}"
+    RUN_MARKER="false"
     return 0
   fi
   slot_ready "${slot}" init
@@ -98,6 +101,7 @@ run_init() {
   RUN_OUT="$(cat "${slot}/out")"
   RUN_CONFIG="$(cat "${slot}/config")"
   RUN_SETTINGS="$(cat "${slot}/settings")"
+  RUN_MARKER="$(cat "${slot}/marker")"
 }
 
 # Execute one recorded init-alloy/run. Runs backgrounded, so it reports through
@@ -112,10 +116,12 @@ run_init_worker() {
   printf '%s' '{"safe_mode":false,"ui_log_level":"info"}' >"${tmp}/cache/addons.self.options.config.cache"
   printf '%s' '{"slug":"a141124a_alloy"}' >"${tmp}/cache/addons.self.info.cache"
   cp "${slot}/in.settings" "${tmp}/data/settings.json"
-  local safe_mode variant host_pid
+  local safe_mode variant host_pid preseed_marker
   safe_mode="$(cat "${slot}/in.safemode" 2>/dev/null || true)"
   variant="$(cat "${slot}/in.variant" 2>/dev/null || true)"
   host_pid="$(cat "${slot}/in.hostpid" 2>/dev/null || true)"
+  preseed_marker="$(cat "${slot}/in.marker" 2>/dev/null || true)"
+  [ "${preseed_marker}" = true ] && : >"${tmp}/restart-backoff"
 
   out="$(
     SAFE_MODE_OVERRIDE="${safe_mode}" \
@@ -127,6 +133,7 @@ run_init_worker() {
     SETTINGS_FILE="${tmp}/data/settings.json" \
     LEGACY_OPTIONS_FILE="${tmp}/data/options.json" \
     GENERATOR="${GENERATOR}" \
+    RESTART_BACKOFF_MARKER="${tmp}/restart-backoff" \
       "${BASHIO_BIN}" "${INIT}" 2>&1
   )"
   rc=$?
@@ -134,13 +141,14 @@ run_init_worker() {
   : >"${slot}/config"
   [ -f "${tmp}/etc/config.alloy" ] && cat "${tmp}/etc/config.alloy" >"${slot}/config"
   cat "${tmp}/data/settings.json" >"${slot}/settings"
+  if [ -e "${tmp}/restart-backoff" ]; then printf 'true' >"${slot}/marker"; else printf 'false' >"${slot}/marker"; fi
   rm -rf "${tmp}"
   # rc is written last: its presence is what marks the slot complete.
   printf '%s' "${rc}" >"${slot}/rc"
 }
 
-# Run alloy/finish with s6's two arguments.
-# Sets FINISH_RC, FINISH_OUT, FINISH_HALTED and FINISH_EXIT_CODE.
+# Run alloy/finish with s6's two arguments and an optional preseeded marker.
+# Sets FINISH_RC, FINISH_OUT, FINISH_HALTED, FINISH_EXIT_CODE and FINISH_MARKER.
 run_finish() {
   local slot="${QUEUE}/${SLOT}"
   SLOT=$((SLOT + 1))
@@ -149,10 +157,12 @@ run_finish() {
     printf 'finish' >"${slot}/kind"
     printf '%s' "$1" >"${slot}/in.exit"
     printf '%s' "$2" >"${slot}/in.signal"
+    printf '%s' "${3:-}" >"${slot}/in.marker"
     FINISH_RC=0
     FINISH_OUT=""
     FINISH_HALTED=false
     FINISH_EXIT_CODE=""
+    FINISH_MARKER="false"
     return 0
   fi
   slot_ready "${slot}" finish
@@ -160,13 +170,16 @@ run_finish() {
   FINISH_OUT="$(cat "${slot}/out")"
   FINISH_HALTED="$(cat "${slot}/halted")"
   FINISH_EXIT_CODE="$(cat "${slot}/exitcode")"
+  FINISH_MARKER="$(cat "${slot}/marker")"
 }
 
 # Execute one recorded alloy/finish. Backgrounded, same slot contract as above.
 run_finish_worker() {
-  local slot="$1" tmp out rc
+  local slot="$1" tmp out rc preseed_marker
   tmp="$(mktemp -d)"
   mkdir -p "${tmp}/results"
+  preseed_marker="$(cat "${slot}/in.marker" 2>/dev/null || true)"
+  [ "${preseed_marker}" = true ] && : >"${tmp}/restart-backoff"
   # The generated helper expands ALLOY_TEST_HALT when it runs, not here.
   # shellcheck disable=SC2016
   printf '#!/usr/bin/env bash\nprintf halted >"${ALLOY_TEST_HALT}"\n' >"${tmp}/halt"
@@ -175,12 +188,105 @@ run_finish_worker() {
     ALLOY_TEST_HALT="${tmp}/halted" \
     S6_RESULTS_DIR="${tmp}/results" \
     S6_HALT="${tmp}/halt" \
+    RESTART_BACKOFF_MARKER="${tmp}/restart-backoff" \
       "${BASHIO_BIN}" "${FINISH}" "$(cat "${slot}/in.exit")" "$(cat "${slot}/in.signal")" 2>&1
   )"
   rc=$?
   printf '%s' "${out}" >"${slot}/out"
   if [ -e "${tmp}/halted" ]; then printf 'true' >"${slot}/halted"; else printf 'false' >"${slot}/halted"; fi
+  if [ -e "${tmp}/restart-backoff" ]; then printf 'true' >"${slot}/marker"; else printf 'false' >"${slot}/marker"; fi
   cat "${tmp}/results/exitcode" >"${slot}/exitcode" 2>/dev/null || : >"${slot}/exitcode"
+  rm -rf "${tmp}"
+  printf '%s' "${rc}" >"${slot}/rc"
+}
+
+# Run alloy/run against a fake Alloy binary.
+# $1 = settings JSON, $2 = safe_mode (true/false), $3 = preseed marker (true/false),
+# $4 = backoff_seconds, $5 = send SIGTERM during backoff (true/false).
+# Sets ALLOY_RC, ALLOY_OUT, ALLOY_STARTED, ALLOY_MARKER and ALLOY_ELAPSED.
+run_alloy() {
+  local slot="${QUEUE}/${SLOT}"
+  SLOT=$((SLOT + 1))
+  if [ "${SUITE_PHASE}" = record ]; then
+    mkdir -p "${slot}"
+    printf 'alloy' >"${slot}/kind"
+    printf '%s' "$1" >"${slot}/in.settings"
+    printf '%s' "${2:-false}" >"${slot}/in.safemode"
+    printf '%s' "${3:-false}" >"${slot}/in.marker"
+    printf '%s' "${4:-30}" >"${slot}/in.backoff"
+    printf '%s' "${5:-false}" >"${slot}/in.sigterm"
+    ALLOY_RC=0
+    ALLOY_OUT=""
+    ALLOY_STARTED=false
+    ALLOY_MARKER=false
+    ALLOY_ELAPSED=0
+    return 0
+  fi
+  slot_ready "${slot}" alloy
+  ALLOY_RC="$(cat "${slot}/rc")"
+  ALLOY_OUT="$(cat "${slot}/out")"
+  ALLOY_STARTED="$(cat "${slot}/started")"
+  ALLOY_MARKER="$(cat "${slot}/marker")"
+  ALLOY_ELAPSED="$(cat "${slot}/elapsed")"
+}
+
+# Execute one recorded alloy/run. Backgrounded, same slot contract as above.
+run_alloy_worker() {
+  local slot="$1" tmp safe_mode preseed_marker backoff_seconds send_sigterm
+  local rc=0 elapsed=0 started_at pid
+  tmp="$(mktemp -d)"
+  mkdir -p "${tmp}/cache" "${tmp}/data"
+  chmod 0700 "${tmp}/cache"
+  safe_mode="$(cat "${slot}/in.safemode" 2>/dev/null || echo false)"
+  preseed_marker="$(cat "${slot}/in.marker" 2>/dev/null || echo false)"
+  backoff_seconds="$(cat "${slot}/in.backoff" 2>/dev/null || echo 30)"
+  send_sigterm="$(cat "${slot}/in.sigterm" 2>/dev/null || echo false)"
+
+  printf '{"safe_mode":%s,"alloy_stability_level":"generally-available"}' "${safe_mode}" \
+    >"${tmp}/cache/addons.self.options.config.cache"
+  cp "${slot}/in.settings" "${tmp}/data/settings.json"
+  [ "${preseed_marker}" = true ] && : >"${tmp}/restart-backoff"
+
+  # The generated helper expands ALLOY_STARTED_FILE when it runs, not here.
+  # shellcheck disable=SC2016
+  printf '#!/usr/bin/env bash\n: >"${ALLOY_STARTED_FILE}"\nexit 0\n' >"${tmp}/fake-alloy"
+  chmod +x "${tmp}/fake-alloy"
+
+  started_at="${SECONDS}"
+  if [ "${send_sigterm}" = true ]; then
+    CACHE_DIR="${tmp}/cache" \
+    SETTINGS_FILE="${tmp}/data/settings.json" \
+    ALLOY_BIN="${tmp}/fake-alloy" \
+    ALLOY_STARTED_FILE="${tmp}/started" \
+    RESTART_BACKOFF_MARKER="${tmp}/restart-backoff" \
+    RESTART_BACKOFF_SECONDS="${backoff_seconds}" \
+      "${BASHIO_BIN}" "${RUN}" >"${tmp}/out" 2>&1 &
+    pid=$!
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+      grep -qF 'Waiting ' "${tmp}/out" 2>/dev/null && break
+      kill -0 "${pid}" 2>/dev/null || break
+      sleep 0.1
+    done
+    local term_at="${SECONDS}"
+    kill -TERM "${pid}" 2>/dev/null || true
+    wait "${pid}"
+    rc=$?
+    elapsed=$((SECONDS - term_at))
+  else
+    CACHE_DIR="${tmp}/cache" \
+    SETTINGS_FILE="${tmp}/data/settings.json" \
+    ALLOY_BIN="${tmp}/fake-alloy" \
+    ALLOY_STARTED_FILE="${tmp}/started" \
+    RESTART_BACKOFF_MARKER="${tmp}/restart-backoff" \
+    RESTART_BACKOFF_SECONDS="${backoff_seconds}" \
+      "${BASHIO_BIN}" "${RUN}" >"${tmp}/out" 2>&1
+    rc=$?
+    elapsed=$((SECONDS - started_at))
+  fi
+  cat "${tmp}/out" >"${slot}/out"
+  if [ -e "${tmp}/started" ]; then printf 'true' >"${slot}/started"; else printf 'false' >"${slot}/started"; fi
+  if [ -e "${tmp}/restart-backoff" ]; then printf 'true' >"${slot}/marker"; else printf 'false' >"${slot}/marker"; fi
+  printf '%s' "${elapsed}" >"${slot}/elapsed"
   rm -rf "${tmp}"
   printf '%s' "${rc}" >"${slot}/rc"
 }
@@ -189,6 +295,7 @@ execute_slot() {
   case "$(cat "${1}/kind")" in
     init) run_init_worker "${1}" ;;
     finish) run_finish_worker "${1}" ;;
+    alloy) run_alloy_worker "${1}" ;;
     *)
       echo "FATAL: queue slot ${1} has no recognised kind." >&2
       exit 1
@@ -819,11 +926,21 @@ fi
 echo
 echo "== finish distinguishes shutdown signals from crashes =="
 TESTS=$((TESTS + 1))
-run_finish 256 15
-if [ "${FINISH_RC}" -eq 0 ] && [ "${FINISH_HALTED}" = false ] && [ -z "${FINISH_EXIT_CODE}" ]; then
-  pass "SIGTERM is treated as an intentional shutdown"
+run_finish 256 15 true
+if [ "${FINISH_RC}" -eq 0 ] && [ "${FINISH_HALTED}" = false ] && [ -z "${FINISH_EXIT_CODE}" ] \
+  && [ "${FINISH_MARKER}" = false ]; then
+  pass "SIGTERM is treated as an intentional shutdown and clears any backoff marker"
 else
-  fail "SIGTERM attempted to halt the App"
+  fail "SIGTERM attempted to halt the App or left a backoff marker (marker=${FINISH_MARKER})"
+fi
+
+TESTS=$((TESTS + 1))
+run_finish 0 0 true
+if [ "${FINISH_RC}" -eq 0 ] && [ "${FINISH_HALTED}" = false ] && [ -z "${FINISH_EXIT_CODE}" ] \
+  && [ "${FINISH_MARKER}" = false ]; then
+  pass "exit 0 clears any backoff marker and leaves no restart delay"
+else
+  fail "exit 0 did not clear the backoff marker (rc=${FINISH_RC}, marker=${FINISH_MARKER})"
 fi
 
 TESTS=$((TESTS + 1))
@@ -832,10 +949,86 @@ if [ "${FINISH_RC}" -ne 0 ]; then
   fail "SIGSEGV finish returned a failure instead of allowing supervision to restart Alloy"
 elif [ "${FINISH_HALTED}" = true ] || [ -n "${FINISH_EXIT_CODE}" ]; then
   fail "SIGSEGV halted the App and took down the configuration UI"
-elif ! grep -qF "signal 11" <<<"${FINISH_OUT}"; then
-  fail "SIGSEGV finish did not report signal 11"
+elif ! grep -qF "signal 11" <<<"${FINISH_OUT}" || ! grep -qF "30s" <<<"${FINISH_OUT}"; then
+  fail "SIGSEGV finish did not report signal 11 and the 30s delay"
+  indent "${FINISH_OUT}"
+elif [ "${FINISH_MARKER}" != true ]; then
+  fail "SIGSEGV finish did not write the restart backoff marker"
 else
-  pass "SIGSEGV leaves the configuration UI running while Alloy is restarted"
+  pass "SIGSEGV writes the backoff marker, logs the 30s delay and leaves the UI running"
+fi
+
+TESTS=$((TESTS + 1))
+run_finish 1 0
+if [ "${FINISH_RC}" -ne 0 ] || [ "${FINISH_HALTED}" = true ] || [ -n "${FINISH_EXIT_CODE}" ]; then
+  fail "non-zero exit finish failed or halted the App"
+elif ! grep -qF "code 1" <<<"${FINISH_OUT}" || ! grep -qF "30s" <<<"${FINISH_OUT}"; then
+  fail "non-zero exit finish did not report code 1 and the 30s delay"
+  indent "${FINISH_OUT}"
+elif [ "${FINISH_MARKER}" != true ]; then
+  fail "non-zero exit finish did not write the restart backoff marker"
+else
+  pass "non-zero exit writes the backoff marker and logs the 30s delay"
+fi
+
+echo
+echo "== init-alloy clears stale backoff markers before starting Alloy =="
+TESTS=$((TESTS + 1))
+run_init "{${LOKI}}" "" "" "" true
+if [ "${RUN_RC}" -eq 0 ] && [ "${RUN_MARKER}" = false ]; then
+  pass "init-alloy clears a stale backoff marker on normal startup"
+else
+  fail "init-alloy left a stale backoff marker on normal startup (rc=${RUN_RC}, marker=${RUN_MARKER})"
+fi
+
+TESTS=$((TESTS + 1))
+run_init '{"broken":' true "" "" true
+if [ "${RUN_RC}" -eq 0 ] && [ "${RUN_MARKER}" = false ]; then
+  pass "init-alloy clears a stale backoff marker in safe mode even with broken settings"
+else
+  fail "init-alloy left a stale backoff marker in safe mode (rc=${RUN_RC}, marker=${RUN_MARKER})"
+fi
+
+echo
+echo "== alloy/run honours the backoff marker and interrupts sleep on SIGTERM =="
+TESTS=$((TESTS + 1))
+run_alloy '{"schema_version":2}' false false 30
+if [ "${ALLOY_RC}" -eq 0 ] && [ "${ALLOY_STARTED}" = true ] && [ "${ALLOY_ELAPSED}" -lt 3 ] \
+  && ! grep -qF "Waiting " <<<"${ALLOY_OUT}"; then
+  pass "alloy/run starts immediately when no backoff marker is present"
+else
+  fail "alloy/run delayed or failed without a marker (rc=${ALLOY_RC}, started=${ALLOY_STARTED}, elapsed=${ALLOY_ELAPSED}s)"
+  indent "${ALLOY_OUT}"
+fi
+
+TESTS=$((TESTS + 1))
+run_alloy '{"schema_version":2}' false true 1
+if [ "${ALLOY_RC}" -eq 0 ] && [ "${ALLOY_STARTED}" = true ] && [ "${ALLOY_MARKER}" = false ] \
+  && grep -qF "Waiting 1s before restarting Alloy" <<<"${ALLOY_OUT}"; then
+  pass "alloy/run waits and clears the marker before starting Alloy"
+else
+  fail "alloy/run did not wait and clear the marker (rc=${ALLOY_RC}, started=${ALLOY_STARTED}, marker=${ALLOY_MARKER})"
+  indent "${ALLOY_OUT}"
+fi
+
+TESTS=$((TESTS + 1))
+run_alloy '{"broken":' true true 1
+if [ "${ALLOY_RC}" -eq 0 ] && [ "${ALLOY_STARTED}" = true ] && [ "${ALLOY_MARKER}" = false ] \
+  && grep -qF "Waiting 1s before restarting Alloy" <<<"${ALLOY_OUT}"; then
+  pass "alloy/run applies the restart backoff in safe mode too"
+else
+  fail "alloy/run skipped backoff in safe mode (rc=${ALLOY_RC}, started=${ALLOY_STARTED}, marker=${ALLOY_MARKER})"
+  indent "${ALLOY_OUT}"
+fi
+
+TESTS=$((TESTS + 1))
+run_alloy '{"schema_version":2}' false true 30 true
+if [ "${ALLOY_RC}" -eq 0 ] && [ "${ALLOY_STARTED}" = false ] && [ "${ALLOY_MARKER}" = false ] \
+  && [ "${ALLOY_ELAPSED}" -lt 5 ] && grep -qF "Waiting 30s before restarting Alloy" <<<"${ALLOY_OUT}"; then
+  pass "SIGTERM during the 30s backoff exits immediately without starting Alloy"
+else
+  fail "SIGTERM during backoff did not stop promptly (rc=${ALLOY_RC}, started=${ALLOY_STARTED}, marker=${ALLOY_MARKER}, elapsed=${ALLOY_ELAPSED}s)"
+  indent "${ALLOY_OUT}"
 fi
 
 echo

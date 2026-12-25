@@ -276,6 +276,48 @@ done
 "${handled}" || fail "the entrypoint did not log its SIGTERM handling during startup"
 echo "PASS: SIGTERM during a stalled startup stops the App in ${stop_seconds}s with exit code 0"
 
+echo "== SIGTERM during crash-loop backoff (protection mode off) =="
+new_data
+printf '%s' '{"schema_version":2,"manual_config_enabled":true,"manual_config":"not valid alloy syntax"}' \
+    >"${data}/settings.json"
+start "${CONTAINER}" "${IMAGE}" --pid=host
+backoff_entered=false
+for _ in {1..20}; do
+    if logs="$(docker logs "${CONTAINER}" 2>&1)" \
+        && grep -qF 'Alloy exited with code' <<<"${logs}" \
+        && grep -qF 'Waiting 30s before restarting Alloy' <<<"${logs}" \
+        && docker exec "${CONTAINER}" curl -fsS "http://127.0.0.1:${UI_PORT}/healthz" >/dev/null 2>&1; then
+        backoff_entered=true
+        break
+    fi
+    [ "$(docker inspect --format '{{.State.Running}}' "${CONTAINER}")" = true ] || break
+    sleep 1
+done
+"${backoff_entered}" || fail "crashing Alloy never entered the 30s backoff with UI up"
+sleep 4
+docker exec "${CONTAINER}" curl -fsS "http://127.0.0.1:${UI_PORT}/healthz" >/dev/null \
+    || fail "UI /healthz went down during crash-loop backoff"
+crash_count="$(docker logs "${CONTAINER}" 2>&1 | grep -cF 'Alloy exited with code' || true)"
+[ "${crash_count}" -eq 1 ] || fail "expected 1 crash during backoff window, saw ${crash_count}"
+stop_started=${SECONDS}
+stop_app
+stop_seconds=$((SECONDS - stop_started))
+exit_code="$(docker inspect --format '{{.State.ExitCode}}' "${CONTAINER}")"
+[ "${stop_seconds}" -lt 10 ] || fail "stop during backoff took ${stop_seconds}s"
+[ "${exit_code}" = 0 ] || fail "SIGTERM during backoff left exit code ${exit_code}"
+handled=false
+for _ in {1..10}; do
+    if logs="$(docker logs "${CONTAINER}" 2>&1)" \
+        && grep -qF '[alloy-init] Stopping services.' <<<"${logs}" \
+        && grep -qF 'Alloy stopped.' <<<"${logs}"; then
+        handled=true
+        break
+    fi
+    sleep 1
+done
+"${handled}" || fail "the entrypoint did not log clean shutdown during backoff"
+echo "PASS: SIGTERM during crash-loop backoff stops the host-PID App in ${stop_seconds}s with exit code 0"
+
 echo "== own PID namespace (protection mode on) =="
 new_data
 start "${CONTAINER}" "${IMAGE}"
