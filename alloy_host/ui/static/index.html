@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Grafana Alloy configuration</title>
-  <link rel="stylesheet" href="app.css?v=20260829-wizard-nesting">
-  <script src="app.js?v=20261225-save-restart-reconnect" defer></script>
+  <link rel="stylesheet" href="app.css?v=20261225-notice-focus-prewrap">
+  <script src="app.js?v=20261225-notice-focus-prewrap" defer></script>
 </head>
 <body>
   <header>
@@ -21,7 +21,7 @@
   </header>
 
   <main>
-    <div id="notice" role="status" aria-live="polite"></div>
+    <div id="notice" role="status" aria-live="polite" tabindex="-1"></div>
     <aside id="runtime-status" role="status" aria-live="polite" hidden></aside>
     <section id="settings-recovery" class="card" hidden>
       <h2>Recover saved settings</h2>

@@ -155,7 +155,7 @@ func TestValidateModeRequirementsRejectsInvalidLocalCrossFieldOptions(t *testing
 		{
 			"traces without Tempo",
 			map[string]any{"operation_mode": "local", "loki_url": "https://logs.example", "traces_enabled": true},
-			"Tempo endpoint",
+			"Tempo OTLP HTTP endpoint",
 		},
 		{
 			"profiling without Pyroscope",
@@ -165,37 +165,37 @@ func TestValidateModeRequirementsRejectsInvalidLocalCrossFieldOptions(t *testing
 		{
 			"Home Assistant metrics without Prometheus",
 			map[string]any{"operation_mode": "local", "loki_url": "https://logs.example", "homeassistant_metrics": true},
-			"Prometheus endpoint",
+			"Prometheus remote-write endpoint",
 		},
 		{
 			"S.M.A.R.T. metrics without Prometheus",
 			map[string]any{"operation_mode": "local", "loki_url": "https://logs.example", "smart_metrics": true},
-			"Prometheus endpoint",
+			"Prometheus remote-write endpoint",
 		},
 		{
 			"Loki username without password",
 			map[string]any{"operation_mode": "local", "loki_url": "https://logs.example", "loki_username": "123"},
-			"Loki username and password",
+			"Logs tenant or username and Logs token",
 		},
 		{
 			"Prometheus username without password",
 			map[string]any{"operation_mode": "local", "loki_url": "https://logs.example", "prometheus_username": "123"},
-			"Prometheus username and password",
+			"Metrics tenant or username and Metrics token",
 		},
 		{
 			"Tempo username without password",
 			map[string]any{"operation_mode": "local", "loki_url": "https://logs.example", "tempo_username": "123"},
-			"Tempo username and password",
+			"Traces tenant or username and Traces token",
 		},
 		{
 			"Pyroscope username without password",
 			map[string]any{"operation_mode": "local", "loki_url": "https://logs.example", "pyroscope_username": "123"},
-			"Pyroscope username and password",
+			"Profiles tenant or username and Profiles token",
 		},
 		{
 			"password without username",
 			map[string]any{"operation_mode": "local", "loki_url": "https://logs.example", "loki_password": "secret"},
-			"Loki username and password",
+			"Logs tenant or username and Logs token",
 		},
 	}
 

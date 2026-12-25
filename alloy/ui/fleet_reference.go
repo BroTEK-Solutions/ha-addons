@@ -274,7 +274,7 @@ func buildFleetManifest(settings map[string]any, contents []byte, placeholders [
 	instanceName := stringSetting(settings, "instance_name", "homeassistant")
 	pipelineName := "home-assistant-" + fleetNameSlug(instanceName)
 	if pipelineName == "home-assistant-" {
-		return nil, errors.New("instance name must contain a letter or number")
+		return nil, fmt.Errorf("%s must contain a letter or number", settingLabel("instance_name"))
 	}
 
 	var manifest strings.Builder
