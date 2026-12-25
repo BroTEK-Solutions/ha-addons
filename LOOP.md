@@ -2,7 +2,7 @@
 tier: routine
 gate: just check
 ci-required: ci-success
-ci-budget: 13m
+ci-budget: 7m
 grafana-stack: none
 tracker: github
 landing: pr
