@@ -56,6 +56,77 @@ func TestAlloyProxyPreservesPrefixedPath(t *testing.T) {
 	}
 }
 
+func TestAlloyProxyPreservesInboundRequestAndStripsForwardingHeaders(t *testing.T) {
+	type capturedRequest struct {
+		host           string
+		acceptEncoding string
+		requestURI     string
+		escapedPath    string
+		rawQuery       string
+		forwarded      map[string][]string
+	}
+	var got capturedRequest
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = capturedRequest{
+			host:           r.Host,
+			acceptEncoding: r.Header.Get("Accept-Encoding"),
+			requestURI:     r.RequestURI,
+			escapedPath:    r.URL.EscapedPath(),
+			rawQuery:       r.URL.RawQuery,
+			forwarded: map[string][]string{
+				"X-Forwarded-For":   r.Header.Values("X-Forwarded-For"),
+				"X-Forwarded-Host":  r.Header.Values("X-Forwarded-Host"),
+				"X-Forwarded-Proto": r.Header.Values("X-Forwarded-Proto"),
+				"Forwarded":         r.Header.Values("Forwarded"),
+			},
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	proxy, err := newAlloyProxy(upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const rawTarget = "/alloy/component%2Fdetail/sub%20path?filter=a%2Bb&empty=&q=1%202"
+	request := httptest.NewRequest(http.MethodGet, rawTarget, nil)
+	request.Host = "ingress.example.test:8123"
+	request.Header.Set("Accept-Encoding", "gzip")
+	request.Header.Set("Connection", "Accept-Encoding")
+	request.Header.Set("X-Forwarded-For", "203.0.113.10")
+	request.Header.Set("X-Forwarded-Host", "spoofed.invalid")
+	request.Header.Set("X-Forwarded-Proto", "https")
+	request.Header.Set("Forwarded", "for=203.0.113.10;host=spoofed.invalid;proto=https")
+
+	response := httptest.NewRecorder()
+	proxy.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("proxy status = %d, want 200", response.Code)
+	}
+	if got.host != "ingress.example.test:8123" {
+		t.Fatalf("upstream Host = %q, want %q", got.host, "ingress.example.test:8123")
+	}
+	if got.acceptEncoding != "identity" {
+		t.Fatalf("upstream Accept-Encoding = %q, want %q", got.acceptEncoding, "identity")
+	}
+	if got.requestURI != rawTarget {
+		t.Fatalf("upstream RequestURI = %q, want %q", got.requestURI, rawTarget)
+	}
+	if got.escapedPath != "/alloy/component%2Fdetail/sub%20path" {
+		t.Fatalf("upstream EscapedPath = %q, want %q", got.escapedPath, "/alloy/component%2Fdetail/sub%20path")
+	}
+	if got.rawQuery != "filter=a%2Bb&empty=&q=1%202" {
+		t.Fatalf("upstream RawQuery = %q, want %q", got.rawQuery, "filter=a%2Bb&empty=&q=1%202")
+	}
+	for name, values := range got.forwarded {
+		if len(values) != 0 {
+			t.Errorf("upstream received forwarding header %s = %q, want absent", name, values)
+		}
+	}
+}
+
 func TestAlloyProxyBoundsUnresponsiveUpstream(t *testing.T) {
 	for _, mode := range []string{"headers", "html", "stream"} {
 		t.Run(mode, func(t *testing.T) {

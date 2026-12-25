@@ -27,7 +27,6 @@ func newAlloyProxyWithBudgets(rawURL string, headerBudget, idleBudget time.Durat
 	if err != nil {
 		return nil, err
 	}
-	proxy := httputil.NewSingleHostReverseProxy(target)
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ResponseHeaderTimeout = headerBudget
 	// Alloy is a local HTTP/1 server. Connection-level idle deadlines must not
@@ -41,12 +40,14 @@ func newAlloyProxyWithBudgets(rawURL string, headerBudget, idleBudget time.Durat
 		}
 		return &idleProxyConn{Conn: conn, budget: idleBudget}, nil
 	}
-	proxy.Transport = transport
-	originalDirector := proxy.Director
-	proxy.Director = func(request *http.Request) {
-		originalDirector(request)
-		// HTML has to be rewritten for Home Assistant's tokenized ingress base.
-		request.Header.Set("Accept-Encoding", "identity")
+	proxy := &httputil.ReverseProxy{
+		Transport: transport,
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(target)
+			pr.Out.Host = pr.In.Host
+			// HTML has to be rewritten for Home Assistant's tokenized ingress base.
+			pr.Out.Header.Set("Accept-Encoding", "identity")
+		},
 	}
 	proxy.ModifyResponse = func(response *http.Response) error {
 		if location := response.Header.Get("Location"); strings.HasPrefix(location, "/alloy/") {
