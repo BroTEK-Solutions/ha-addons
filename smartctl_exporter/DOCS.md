@@ -87,8 +87,8 @@ yourself.
 
 ### Scraping with Grafana Alloy
 
-The **Grafana Alloy** and **Grafana Alloy (Host Processes)** Apps in this repository include a
-**Disk health (S.M.A.R.T.) metrics** (`smart_metrics`) toggle in their Web UI and Fleet starter
+The **Grafana Alloy** and **Grafana Alloy with Host Processes** Apps in this repository include a
+**S.M.A.R.T. disk metrics** (`smart_metrics`) toggle in their Web UI and Fleet starter
 pipeline. When enabled, Alloy discovers this App automatically over the internal App network
 (`<repo-hash>-smartctl-exporter:9633`, or `local-smartctl-exporter:9633` for local installs) and
 labels scraped series with `job="integrations/smartctl"` without publishing port 9633 to the host.
