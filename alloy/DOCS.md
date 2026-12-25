@@ -237,6 +237,7 @@ Home Assistant Core profiling.
 | Instance name | `homeassistant` | Metric instance label and Fleet collector identity. |
 | Metrics scrape interval | `60s` | Frequency for local metric collection. |
 | Fleet poll frequency | `1m` | Frequency for remote-configuration checks. |
+| Enable live debugging | off | Adds `livedebugging { enabled = true }` to the generated root configuration (Fleet and Local modes) so Alloy's UI can stream component data. Shows raw telemetry; keep off unless debugging. |
 | Disable Alloy usage reporting | on | Passes `--disable-reporting`; no anonymous usage report is sent. |
 | Additional startup arguments | empty | Extra `--flag` or `--flag=value` Alloy CLI arguments, checked before saving. |
 | Additional Alloy configuration | empty | River blocks appended to generated local configuration. |
@@ -254,10 +255,17 @@ Alloy's **startup flags still apply** under the override, because the App still
 starts the collector - only the configuration comes from you. **Disable Alloy
 usage reporting** and **Additional Alloy startup flags** therefore stay editable
 while the override is on, and **Minimum component stability** stays on the Home
-Assistant Configuration tab. The two controls that are part of the *generated*
-configuration do not apply: **Alloy log level** becomes the `logging` block in
-your own configuration, and **Additional Alloy configuration** has nothing to be
-appended to.
+Assistant Configuration tab. The controls that are part of the *generated*
+configuration do not apply: **Alloy log level** and **Enable live debugging**
+become the `logging` and `livedebugging` blocks in your own configuration, and
+**Additional Alloy configuration** has nothing to be appended to.
+
+**Enable live debugging** turns on Alloy's live component debugging in Fleet,
+Local and legacy-hybrid modes without needing a full manual override (and is
+never emitted into Fleet starter pipeline manifests). When enabled, opening a
+component in **Alloy status & component graph** can stream raw telemetry
+flowing through that component, including log lines, metric labels or trace
+payloads. Leave it off unless you are actively troubleshooting a pipeline.
 
 ## Secrets and upgrades
 

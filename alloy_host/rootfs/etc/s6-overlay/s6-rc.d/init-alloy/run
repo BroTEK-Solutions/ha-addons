@@ -227,6 +227,7 @@ PYROSCOPE_URL=$(config_or pyroscope_url)
 PYROSCOPE_USERNAME=$(config_or pyroscope_username)
 ALLOY_PROFILING=$(config_or alloy_profiling false)
 LOG_LEVEL=$(config_or log_level info)
+LIVE_DEBUGGING=$(config_or live_debugging false)
 ADDITIONAL_CONFIG=$(config_or additional_config)
 FLEET_URL=$(config_or fleet_url)
 FLEET_USERNAME=$(config_or fleet_username)
@@ -252,7 +253,7 @@ if [ -z "${OPERATION_MODE}" ]; then
 fi
 
 export LOKI_URL LOKI_USERNAME PROMETHEUS_URL PROMETHEUS_USERNAME
-export INSTANCE_NAME METRICS_SCRAPE_INTERVAL LOG_LEVEL ADDITIONAL_CONFIG
+export INSTANCE_NAME METRICS_SCRAPE_INTERVAL LOG_LEVEL LIVE_DEBUGGING ADDITIONAL_CONFIG
 export HOST_METRICS HOMEASSISTANT_METRICS ALLOY_METRICS SMART_METRICS PROCESS_METRICS
 export LOGS_SYSTEM LOGS_HOMEASSISTANT LOGS_ADDONS LOGS_EXCLUDE_ADDONS LOGS_MAX_AGE
 export TEMPO_URL TEMPO_USERNAME TRACES_ENABLED TRACES_NETWORK_ACCESS
@@ -519,6 +520,7 @@ fi
 [ -n "${LOKI_URL}" ] && bashio::log.info "Journal path: ${JOURNAL_PATH}"
 bashio::log.info "Instance: ${INSTANCE_NAME}"
 bashio::log.info "Log level: ${LOG_LEVEL}"
+[ "${LIVE_DEBUGGING}" = true ] && bashio::log.info "Live debugging: enabled (raw telemetry visible in Alloy UI)"
 
 # Generate Alloy config.
 # Invoke via `bash` (not the shebang) so the exported options above are inherited;

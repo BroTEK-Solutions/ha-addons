@@ -223,6 +223,56 @@ cp "${@: -1}" "` + configCopy + `"
 	}
 }
 
+func TestAlloyValidatorRendersLiveDebuggingInFleetAndLocalModes(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		settings map[string]any
+	}{
+		{
+			name: "fleet",
+			settings: map[string]any{
+				"operation_mode":    "fleet",
+				"fleet_url":         "https://fleet.example",
+				"fleet_username":    "123",
+				"gcloud_rw_api_key": "secret",
+				"live_debugging":    true,
+			},
+		},
+		{
+			name: "local",
+			settings: map[string]any{
+				"operation_mode": "local",
+				"loki_url":       "https://logs.example/loki/api/v1/push",
+				"live_debugging": true,
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			alloy := filepath.Join(dir, "alloy")
+			configCopy := filepath.Join(dir, "rendered.alloy")
+			script := `#!/usr/bin/env bash
+set -eu
+cp "${@: -1}" "` + configCopy + `"
+`
+			if err := os.WriteFile(alloy, []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			validator := newAlloyValidator("../rootfs/usr/share/alloy/generate-config.sh", alloy, "")
+			if err := validator.Validate(context.Background(), tc.settings); err != nil {
+				t.Fatalf("Validate() error = %v", err)
+			}
+			rendered, err := os.ReadFile(configCopy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(rendered), "livedebugging {\n  enabled = true\n}") {
+				t.Fatalf("rendered candidate missing livedebugging block:\n%s", rendered)
+			}
+		})
+	}
+}
+
 func TestValidationErrorsUseFormLabelsPresentInIndexHTML(t *testing.T) {
 	indexBytes, err := os.ReadFile("static/index.html")
 	if err != nil {

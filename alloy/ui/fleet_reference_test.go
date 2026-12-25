@@ -367,3 +367,33 @@ func TestCommandFleetRendererIncludesSmartMetricsWhenSelected(t *testing.T) {
 		t.Fatal("stored secret reached rendered manifest")
 	}
 }
+
+func TestCommandFleetRendererNeverEmitsLiveDebuggingEvenWhenEnabled(t *testing.T) {
+	stored := map[string]any{
+		"operation_mode":    "fleet",
+		"instance_name":     "homeassistant",
+		"fleet_url":         "https://fleet.example",
+		"fleet_username":    "123",
+		"gcloud_rw_api_key": "SENTINEL-SECRET",
+		"live_debugging":    true,
+	}
+	settings, err := fleetStarterSettings(stored, fleetStarterSelection{HostMetrics: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, found := settings["live_debugging"]; found {
+		t.Fatalf("fleetStarterSettings leaked live_debugging: %#v", settings)
+	}
+
+	// Even when live_debugging is passed directly into Render, FLEET_REFERENCE_PIPELINE=true
+	// must suppress livedebugging in the rendered Fleet starter manifest.
+	settings["live_debugging"] = true
+	renderer := newCommandFleetReferenceRenderer("../rootfs/usr/share/alloy/generate-config.sh", &recordingValidator{})
+	manifest, err := renderer.Render(context.Background(), settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(manifest, []byte("livedebugging")) {
+		t.Fatalf("Fleet starter manifest unexpectedly contained livedebugging:\n%s", manifest)
+	}
+}

@@ -1039,6 +1039,71 @@ else
 fi
 
 echo
+echo "== live debugging (#465) =="
+# Off by default in both Local and Fleet modes
+TESTS=$((TESTS + 1))
+run_init "{${PROM}}"
+if grep -qF 'livedebugging' <<<"${RUN_CONFIG}"; then
+  fail "livedebugging was emitted without being enabled (local)"
+else
+  pass "livedebugging is off by default (local)"
+fi
+TESTS=$((TESTS + 1))
+run_init "{${FLEET}}"
+if grep -qF 'livedebugging' <<<"${RUN_CONFIG}"; then
+  fail "livedebugging was emitted without being enabled (fleet)"
+else
+  pass "livedebugging is off by default (fleet)"
+fi
+TESTS=$((TESTS + 1))
+run_init "{${PROM},\"live_debugging\":false}"
+if grep -qF 'livedebugging' <<<"${RUN_CONFIG}"; then
+  fail "livedebugging was emitted when live_debugging=false"
+else
+  pass "live_debugging=false omits livedebugging"
+fi
+
+# Enabled in Local, Fleet, and legacy-hybrid modes
+expect_ok "live_debugging=true in Local mode" \
+  "{${PROM},\"operation_mode\":\"local\",\"live_debugging\":true}" \
+  'livedebugging {' 'enabled = true'
+expect_ok "live_debugging=true in Fleet mode" \
+  "{${FLEET},\"operation_mode\":\"fleet\",\"fleet_username\":\"123\",\"gcloud_rw_api_key\":\"secret\",\"live_debugging\":true}" \
+  'livedebugging {' 'enabled = true'
+expect_ok "live_debugging=true in legacy-hybrid mode" \
+  "{${LOKI},${FLEET},\"live_debugging\":true}" \
+  'livedebugging {' 'enabled = true'
+
+# Startup banner notes when live debugging is active
+TESTS=$((TESTS + 1))
+run_init "{${FLEET},\"operation_mode\":\"fleet\",\"fleet_username\":\"123\",\"gcloud_rw_api_key\":\"secret\",\"live_debugging\":true}"
+if grep -qF 'Live debugging: enabled (raw telemetry visible in Alloy UI)' <<<"${RUN_OUT}"; then
+  pass "startup banner announces live debugging when enabled"
+else
+  fail "startup banner did not announce live debugging"
+  indent "${RUN_OUT}"
+fi
+
+# Safe mode ignores live_debugging
+TESTS=$((TESTS + 1))
+run_init "{${PROM},\"live_debugging\":true}" true
+if [ "${RUN_RC}" -eq 0 ] && ! grep -qF 'livedebugging' <<<"${RUN_CONFIG}"; then
+  pass "safe mode ignores live_debugging=true"
+else
+  fail "safe mode must ignore live_debugging=true (rc=${RUN_RC})"
+  indent "${RUN_CONFIG}"
+fi
+
+# Manual override keeps manual_config verbatim without injecting livedebugging
+TESTS=$((TESTS + 1))
+run_init '{"manual_config_enabled":true,"manual_config":"logging { level = \"info\" }","live_debugging":true}'
+if [ "${RUN_RC}" -eq 0 ] && [ "${RUN_CONFIG}" = 'logging { level = "info" }' ]; then
+  pass "manual override does not inject livedebugging"
+else
+  fail "manual override altered config when live_debugging=true: ${RUN_CONFIG}"
+fi
+
+echo
 echo "== secrets never reach the generated config =="
 expect_ok "password is referenced by env var, not value" \
   "{${LOKI},\"loki_username\":\"123\",\"loki_password\":\"SENTINELSECRET\"}" \

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Grafana Alloy configuration</title>
   <link rel="stylesheet" href="app.css?v=20261225-notice-focus-prewrap">
-  <script src="app.js?v=20261225-fleet-starter-signals" defer></script>
+  <script src="app.js?v=20261225-live-debugging" defer></script>
 </head>
 <body>
   <header>
@@ -201,6 +201,7 @@ gcx fleet pipelines create -f home-assistant-fleet-pipeline.yaml</code></pre>
           <div class="grid advanced">
             <div class="field" data-mode="local fleet"><label for="log_level">Alloy log level</label><p class="help">Changes Alloy's own App log verbosity, not the logs sent to Loki. It is written into the generated configuration, so a full manual override sets its own <code>logging</code> block instead.</p><select id="log_level" name="log_level"><option>debug</option><option selected>info</option><option>warn</option><option>error</option></select></div>
             <div><label class="switch"><input name="alloy_disable_telemetry" type="checkbox" checked> Disable anonymous Alloy usage reporting</label><p class="help">Pass <code>--disable-reporting</code> so Alloy sends no anonymous feature-usage report to Grafana.</p></div>
+            <div class="field wide" data-mode="local fleet"><label class="switch"><input name="live_debugging" type="checkbox"> Enable live debugging</label><p class="help">Adds <code>livedebugging { enabled = true }</code> to the generated configuration so Alloy's status UI can stream component data in real time. Shows raw telemetry in the Alloy UI, including potentially sensitive payloads; keep off unless debugging.</p></div>
             <div class="field wide"><label for="alloy_additional_args">Additional Alloy startup flags</label><p class="help">Whitespace-separated <code>--flag</code> or <code>--flag=value</code> arguments. Invalid flags are rejected before saving.</p><textarea id="alloy_additional_args" name="alloy_additional_args" rows="3"></textarea></div>
             <div class="field wide" data-mode="local"><label for="additional_config">Additional Alloy configuration</label><p class="help">River blocks appended verbatim after the generated configuration.</p><textarea id="additional_config" name="additional_config" rows="8" spellcheck="false"></textarea></div>
           </div>

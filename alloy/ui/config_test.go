@@ -228,6 +228,36 @@ func TestSmartMetricsIsABooleanSetting(t *testing.T) {
 	}
 }
 
+func TestLiveDebuggingIsABooleanSettingAndWorksInFleetAndLocal(t *testing.T) {
+	if err := validateSettingType("live_debugging", true); err != nil {
+		t.Fatalf("live_debugging=true rejected: %v", err)
+	}
+	if err := validateSettingType("live_debugging", false); err != nil {
+		t.Fatalf("live_debugging=false rejected: %v", err)
+	}
+	if err := validateSettingType("live_debugging", "true"); err == nil {
+		t.Fatal("live_debugging accepted a string")
+	}
+	if err := validateModeRequirements(map[string]any{
+		"operation_mode":    "fleet",
+		"fleet_url":         "https://fleet.example",
+		"fleet_username":    "123",
+		"gcloud_rw_api_key": "secret",
+		"live_debugging":    true,
+	}); err != nil {
+		t.Fatalf("Fleet mode with live_debugging=true rejected: %v", err)
+	}
+	if err := validateModeRequirements(map[string]any{
+		"operation_mode": "local",
+		"prometheus_url": "https://prom.example/api/prom/push",
+		"host_metrics":   false,
+		"alloy_metrics":  false,
+		"live_debugging": true,
+	}); err == nil {
+		t.Fatal("live_debugging alone must not satisfy Local active telemetry requirement")
+	}
+}
+
 func TestValidateModeRequirementsLocalActiveTelemetry(t *testing.T) {
 	tests := []struct {
 		name           string
