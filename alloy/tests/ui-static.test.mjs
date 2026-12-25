@@ -100,6 +100,7 @@ const form = {
       return [logLevelField, liveDebuggingField, additionalArgsField, additionalConfigField, smartMetricsField, processMetricsField, fleetUrlField, fleetUsernameField]
         .filter((field) => !field.disabled);
     }
+    if (selector === "label + .help") return labelHelpFixtures;
     return [];
   },
   addEventListener(event, listener) { formListeners[event] = listener; },
@@ -268,8 +269,14 @@ let recoveryRequested = false;
 let settingsUnreadable = false;
 form.reset = () => { manualToggle.checked = false; manualField.value = ""; };
 
+let labelHelpFixtures = [];
+let elementByIdMap = {};
+
 globalThis.document = {
   activeElement: null,
+  getElementById(id) {
+    return elementByIdMap[id] || null;
+  },
   querySelector(selector) {
     if (selector === "#config-form") return form;
     if (selector === "#notice") return notice;
@@ -330,6 +337,7 @@ globalThis.document = {
         manualSection,
       ];
     }
+    if (selector === "label + .help") return labelHelpFixtures;
     return [];
   },
   createElement() { return downloadLink; },
@@ -1400,6 +1408,62 @@ try {
   assert.equal(JSON.parse(localLiveSave.body).options.live_debugging, false, "#465: Local save must persist live_debugging=false");
 
   console.log("PASS: #465 live_debugging toggle visibility, default, and Fleet/Local persistence verified");
+
+  // --- Tests for #479 (AC1..AC3: help aria-describedby, mode card mark, aria-current) ---
+  assert.match(html, /<a\b[^>]*class="active"[^>]*href="\.\/"[^>]*aria-current="page"[^>]*>Configuration<\/a>/, "#479 AC3: Configuration nav link must carry aria-current=\"page\"");
+  const modeCardLabels = Array.from(html.matchAll(/<label\b[^>]*for="operation_mode[^"]*"[^>]*>[\s\S]*?<\/label>/g)).map((m) => m[0]);
+  assert.equal(modeCardLabels.length, 2, "#479 AC2: both mode cards must be present");
+  for (const labelHtml of modeCardLabels) {
+    assert.match(labelHtml, /<span class="mode-check" aria-hidden="true">[^<]+<\/span>/, "#479 AC2: each mode card label must carry a non-colour mark");
+  }
+
+  // Every label + .help in index.html must resolve to a control via either `for` or a nested input.
+  const labelHelpPairs = Array.from(html.matchAll(/<label\b([^>]*)>([\s\S]*?)<\/label>\s*<p class="help">/g));
+  assert.ok(labelHelpPairs.length >= 40, `#479 AC1: expected >=40 label + .help pairs in index.html (got ${labelHelpPairs.length})`);
+  for (const [, attrs, inner] of labelHelpPairs) {
+    const forMatch = attrs.match(/\bfor="([^"]+)"/);
+    const hasNestedControl = /<(input|select|textarea)\b/.test(inner);
+    assert.ok(forMatch || hasNestedControl, `#479 AC1: label preceding .help must identify its control (${inner.trim()})`);
+    if (forMatch) {
+      assert.match(html, new RegExp(`id="${forMatch[1]}"`), `#479 AC1: label for="${forMatch[1]}" must match a control id`);
+    }
+  }
+
+  // Behavioural check on app.js boot: links both for-referenced and wrapped controls,
+  // generates unique IDs, and preserves existing aria-describedby tokens.
+  const makeHelpControl = (attrs = {}) => {
+    const map = new Map(Object.entries(attrs));
+    return {
+      ...attrs,
+      getAttribute(name) { return map.get(name) ?? null; },
+      setAttribute(name, val) { map.set(name, String(val)); },
+    };
+  };
+  const forControl = makeHelpControl({ id: "fleet_url" });
+  const wrappedControl = makeHelpControl({ name: "host_metrics", "aria-describedby": "existing-hint" });
+  const starterManifestControl = makeHelpControl({ id: "fleet-reference-manifest" });
+  const manualControl = makeHelpControl({ id: "manual_config_enabled" });
+  elementByIdMap = { fleet_url: forControl };
+  const helpNodes = [
+    { id: "", previousElementSibling: { htmlFor: "fleet_url", control: null } },
+    { id: "", previousElementSibling: { htmlFor: "", control: wrappedControl } },
+    { id: "", previousElementSibling: { htmlFor: "fleet-reference-manifest", control: starterManifestControl } },
+    { id: "", previousElementSibling: { htmlFor: "", control: manualControl } },
+  ];
+  labelHelpFixtures = helpNodes;
+  await bootFreshApp();
+  assert.equal(helpNodes[0].id, "fleet_url-help");
+  assert.equal(forControl.getAttribute("aria-describedby"), "fleet_url-help");
+  assert.equal(helpNodes[1].id, "host_metrics-help");
+  assert.equal(wrappedControl.getAttribute("aria-describedby"), "existing-hint host_metrics-help");
+  assert.equal(helpNodes[2].id, "fleet-reference-manifest-help");
+  assert.equal(starterManifestControl.getAttribute("aria-describedby"), "fleet-reference-manifest-help");
+  assert.equal(helpNodes[3].id, "manual_config_enabled-help");
+  assert.equal(manualControl.getAttribute("aria-describedby"), "manual_config_enabled-help");
+  labelHelpFixtures = [];
+  elementByIdMap = {};
+
+  console.log("PASS: #479 help aria-describedby linking, mode-card mark, and aria-current verified");
 } finally {
   fakeTimers.clear();
   clearBackgroundTimers();

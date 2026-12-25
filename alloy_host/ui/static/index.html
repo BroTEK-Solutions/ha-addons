@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Grafana Alloy configuration</title>
-  <link rel="stylesheet" href="app.css?v=20261225-notice-focus-prewrap">
-  <script src="app.js?v=20261225-live-debugging" defer></script>
+  <link rel="stylesheet" href="app.css?v=20261225-contrast-a11y-sticky">
+  <script src="app.js?v=20261225-help-describedby" defer></script>
 </head>
 <body>
   <header>
@@ -15,7 +15,7 @@
       <p>Choose how Alloy receives configuration, then enable only the telemetry pipelines you need.</p>
     </div>
     <nav aria-label="Alloy views">
-      <a class="active" href="./">Configuration</a>
+      <a class="active" href="./" aria-current="page">Configuration</a>
       <a href="alloy/">Alloy status &amp; component graph</a>
     </nav>
   </header>
@@ -36,9 +36,9 @@
         <p class="help">Fleet runs configuration delivered by Grafana Cloud. Local configuration builds pipelines from the options on this page.</p>
         <fieldset class="mode-cards" aria-label="Operation mode">
           <input id="operation_mode" name="operation_mode" value="fleet" type="radio" required>
-          <label for="operation_mode"><span class="mode-icon" aria-hidden="true">☁</span><strong>Fleet Management</strong><span>Use pipelines managed in Grafana Cloud.</span></label>
+          <label for="operation_mode"><span class="mode-icon" aria-hidden="true">☁</span><span class="mode-check" aria-hidden="true">✓</span><strong>Fleet Management</strong><span>Use pipelines managed in Grafana Cloud.</span></label>
           <input id="operation_mode_local" name="operation_mode" value="local" type="radio">
-          <label for="operation_mode_local"><span class="mode-icon" aria-hidden="true">⌂</span><strong>Local configuration</strong><span>Configure telemetry pipelines in this App.</span></label>
+          <label for="operation_mode_local"><span class="mode-icon" aria-hidden="true">⌂</span><span class="mode-check" aria-hidden="true">✓</span><strong>Local configuration</strong><span>Configure telemetry pipelines in this App.</span></label>
         </fieldset>
         <aside id="legacy-warning" hidden>
           This installation currently runs legacy Fleet and local pipelines together. Choose a supported mode before saving; existing behavior remains unchanged until then.
