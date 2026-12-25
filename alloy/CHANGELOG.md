@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.8.0](https://github.com/BroTEK-Solutions/ha-addons/compare/alloy-v2.7.0...alloy-v2.8.0) (2026-12-25)
+
+
+### Features
+
+* **alloy:** add live debugging setting to generated Alloy configuration ([#504](https://github.com/BroTEK-Solutions/ha-addons/issues/504)) ([ca984ed](https://github.com/BroTEK-Solutions/ha-addons/commit/ca984edfb0e26d94ec2cea54a9b677da5c7bd196))
+* **alloy:** add missing signal toggles and reopen button to Fleet starter wizard ([#503](https://github.com/BroTEK-Solutions/ha-addons/issues/503)) ([2f8870e](https://github.com/BroTEK-Solutions/ha-addons/commit/2f8870e257a2f91853172a3b760b1f2bc6edbc7b))
+
+
+### Bug Fixes
+
+* **alloy:** improve form semantics, WCAG AA contrast, and sticky bar focus clearance ([#505](https://github.com/BroTEK-Solutions/ha-addons/issues/505)) ([bdf4ebc](https://github.com/BroTEK-Solutions/ha-addons/commit/bdf4ebc835d9a5941ef822a192d4ed399448ca5d))
+* **alloy:** migrate ingress reverse proxy from Director to Rewrite ([#498](https://github.com/BroTEK-Solutions/ha-addons/issues/498)) ([ed1b268](https://github.com/BroTEK-Solutions/ha-addons/commit/ed1b268dcfe9055b2b7211fb13b8fe8548c385b9))
+* **alloy:** move keyboard focus to step heading on user-driven wizard transitions ([#502](https://github.com/BroTEK-Solutions/ha-addons/issues/502)) ([839eaa7](https://github.com/BroTEK-Solutions/ha-addons/commit/839eaa79205d7646826cada198cba5f66318ddd9))
+* **alloy:** preserve save confirmation, restart pending notice, and reconnect polling in UI ([#500](https://github.com/BroTEK-Solutions/ha-addons/issues/500)) ([8317fc1](https://github.com/BroTEK-Solutions/ha-addons/commit/8317fc197a8be65bbe1b213cb136e3145629691e))
+* **alloy:** reject Local mode saves that would send no telemetry ([#494](https://github.com/BroTEK-Solutions/ha-addons/issues/494)) ([d6da5e6](https://github.com/BroTEK-Solutions/ha-addons/commit/d6da5e6fc3a3c9b42efa25abdbf31610f5618c4f))
+* **alloy:** scroll and focus validation errors and align error wording with form labels ([#501](https://github.com/BroTEK-Solutions/ha-addons/issues/501)) ([be7d1a4](https://github.com/BroTEK-Solutions/ha-addons/commit/be7d1a493d4757c2082b3b481a0ce836ac34eb5e))
+* **alloy:** throttle crash-loop restarts with a 30s backoff ([#491](https://github.com/BroTEK-Solutions/ha-addons/issues/491)) ([85ce17a](https://github.com/BroTEK-Solutions/ha-addons/commit/85ce17a413270461ef8236d7a2aaa2ffe3a74bc9))
+* preserve 30s s6 restart backoff across companion services ([#493](https://github.com/BroTEK-Solutions/ha-addons/issues/493)) ([b4cf7e9](https://github.com/BroTEK-Solutions/ha-addons/commit/b4cf7e9cfe1da3a46e7e27fca23672a93028b0e9))
+
 ## [2.7.0](https://github.com/BroTEK-Solutions/ha-addons/compare/alloy-v2.6.1...alloy-v2.7.0) (2026-12-20)
 
 
