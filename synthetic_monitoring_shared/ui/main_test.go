@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -133,5 +135,143 @@ func TestMetricsMissingAndTruncatedRemainUnknown(t *testing.T) {
 				t.Fatal("invalid metrics read reported successful")
 			}
 		})
+	}
+}
+
+func ptrFloat64(v float64) *float64 {
+	return &v
+}
+
+func TestStatusHandlerCheckTypes(t *testing.T) {
+	cases := []struct {
+		rawType     string
+		wantDisplay string
+		wantPresent bool
+		running     float64
+		executions  float64
+		errors      float64
+	}{
+		{rawType: "browser", wantDisplay: "Browser", wantPresent: true, running: 1, executions: 10, errors: 0},
+		{rawType: "dns", wantDisplay: "DNS", wantPresent: true, running: 2, executions: 20, errors: 1},
+		{rawType: "grpc", wantDisplay: "gRPC", wantPresent: true, running: 3, executions: 30, errors: 2},
+		{rawType: "http", wantDisplay: "HTTP", wantPresent: true, running: 4, executions: 40, errors: 3},
+		{rawType: "multihttp", wantDisplay: "MultiHTTP", wantPresent: true, running: 5, executions: 50, errors: 4},
+		{rawType: "ping", wantDisplay: "Ping", wantPresent: true, running: 6, executions: 60, errors: 5},
+		{rawType: "scripted", wantDisplay: "Scripted", wantPresent: true, running: 7, executions: 70, errors: 6},
+		{rawType: "tcp", wantDisplay: "TCP", wantPresent: true, running: 8, executions: 80, errors: 7},
+		{rawType: "traceroute", wantDisplay: "Traceroute", wantPresent: true, running: 9, executions: 90, errors: 8},
+		{rawType: "k6", wantPresent: false, running: 1, executions: 1, errors: 1},
+		{rawType: "unknown", wantPresent: false, running: 1, executions: 1, errors: 1},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.rawType, func(t *testing.T) {
+			metrics := fmt.Sprintf(
+				"sm_agent_api_connection_status 1\n"+
+					"sm_agent_updater_scrapers_total{type=%q} %g\n"+
+					"sm_agent_scraper_operations_total{type=%q} %g\n"+
+					"sm_agent_scraper_errors_total{type=%q} %g\n",
+				tc.rawType, tc.running,
+				tc.rawType, tc.executions,
+				tc.rawType, tc.errors,
+			)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(metrics))
+			}))
+			defer upstream.Close()
+
+			handler := newHandler(optionsFile(t, `{}`), upstream.URL, false)
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/status", nil))
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("unexpected status %d: %s", recorder.Code, recorder.Body.String())
+			}
+
+			var got statusResponse
+			if err := json.Unmarshal(recorder.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+
+			var want []checkMetrics
+			if tc.wantPresent {
+				want = []checkMetrics{{
+					Type:       tc.wantDisplay,
+					Running:    ptrFloat64(tc.running),
+					Executions: ptrFloat64(tc.executions),
+					Errors:     ptrFloat64(tc.errors),
+				}}
+			} else {
+				want = []checkMetrics{}
+			}
+			if !reflect.DeepEqual(got.Diagnostics.Checks, want) {
+				t.Fatalf("checks for %q = %+v, want %+v", tc.rawType, got.Diagnostics.Checks, want)
+			}
+		})
+	}
+}
+
+func TestStatusHandlerNineCheckTypesFixture(t *testing.T) {
+	metrics := `sm_agent_api_connection_status 1
+sm_agent_info{version="0.73.0"} 1
+sm_agent_updater_scrapers_total{type="browser"} 1
+sm_agent_scraper_operations_total{type="browser"} 11
+sm_agent_scraper_errors_total{type="browser"} 0
+sm_agent_updater_scrapers_total{type="dns"} 2
+sm_agent_scraper_operations_total{type="dns"} 22
+sm_agent_scraper_errors_total{type="dns"} 1
+sm_agent_updater_scrapers_total{type="grpc"} 3
+sm_agent_scraper_operations_total{type="grpc"} 33
+sm_agent_scraper_errors_total{type="grpc"} 2
+sm_agent_updater_scrapers_total{type="http"} 4
+sm_agent_scraper_operations_total{type="http"} 44
+sm_agent_scraper_errors_total{type="http"} 3
+sm_agent_updater_scrapers_total{type="multihttp"} 5
+sm_agent_scraper_operations_total{type="multihttp"} 55
+sm_agent_scraper_errors_total{type="multihttp"} 4
+sm_agent_updater_scrapers_total{type="ping"} 6
+sm_agent_scraper_operations_total{type="ping"} 66
+sm_agent_scraper_errors_total{type="ping"} 5
+sm_agent_updater_scrapers_total{type="scripted"} 7
+sm_agent_scraper_operations_total{type="scripted"} 77
+sm_agent_scraper_errors_total{type="scripted"} 6
+sm_agent_updater_scrapers_total{type="tcp"} 8
+sm_agent_scraper_operations_total{type="tcp"} 88
+sm_agent_scraper_errors_total{type="tcp"} 7
+sm_agent_updater_scrapers_total{type="traceroute"} 9
+sm_agent_scraper_operations_total{type="traceroute"} 99
+sm_agent_scraper_errors_total{type="traceroute"} 8
+`
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(metrics))
+	}))
+	defer upstream.Close()
+
+	handler := newHandler(optionsFile(t, `{}`), upstream.URL, true)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/status", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("unexpected status %d: %s", recorder.Code, recorder.Body.String())
+	}
+
+	t.Logf("/api/status JSON: %s", strings.TrimSpace(recorder.Body.String()))
+
+	var got statusResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []checkMetrics{
+		{Type: "Browser", Running: ptrFloat64(1), Executions: ptrFloat64(11), Errors: ptrFloat64(0)},
+		{Type: "DNS", Running: ptrFloat64(2), Executions: ptrFloat64(22), Errors: ptrFloat64(1)},
+		{Type: "gRPC", Running: ptrFloat64(3), Executions: ptrFloat64(33), Errors: ptrFloat64(2)},
+		{Type: "HTTP", Running: ptrFloat64(4), Executions: ptrFloat64(44), Errors: ptrFloat64(3)},
+		{Type: "MultiHTTP", Running: ptrFloat64(5), Executions: ptrFloat64(55), Errors: ptrFloat64(4)},
+		{Type: "Ping", Running: ptrFloat64(6), Executions: ptrFloat64(66), Errors: ptrFloat64(5)},
+		{Type: "Scripted", Running: ptrFloat64(7), Executions: ptrFloat64(77), Errors: ptrFloat64(6)},
+		{Type: "TCP", Running: ptrFloat64(8), Executions: ptrFloat64(88), Errors: ptrFloat64(7)},
+		{Type: "Traceroute", Running: ptrFloat64(9), Executions: ptrFloat64(99), Errors: ptrFloat64(8)},
+	}
+	if !reflect.DeepEqual(got.Diagnostics.Checks, want) {
+		t.Fatalf("checks = %+v, want %+v", got.Diagnostics.Checks, want)
 	}
 }
