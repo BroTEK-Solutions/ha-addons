@@ -111,9 +111,17 @@ function markStale(message) {
   endpoints.replaceChildren(row);
 }
 
-async function refresh() {
+let refreshing = false;
+
+async function refresh(announce = true) {
+  if (refreshing) return;
+  refreshing = true;
   const button = document.getElementById("refresh");
-  button.disabled = true;
+  const liveStatus = document.getElementById("live-status");
+  button.setAttribute("aria-disabled", "true");
+  if (announce && liveStatus) {
+    liveStatus.textContent = "";
+  }
   try {
     const response = await fetch(STATUS_URL, { headers: { Accept: "application/json" } });
     if (!response.ok) throw new Error("HTTP " + response.status);
@@ -121,14 +129,22 @@ async function refresh() {
     setAgent(status.agent_responding);
     renderIdentity(status.options || {}, status.options_available === true);
     renderEndpoints(status.endpoints || [], status.options_available === true);
-    document.getElementById("checked").textContent =
-      new Date(status.checked_at).toLocaleTimeString();
+    const checkedTime = new Date(status.checked_at).toLocaleTimeString();
+    document.getElementById("checked").textContent = checkedTime;
+    if (announce && liveStatus) {
+      liveStatus.textContent =
+        document.getElementById("agent").textContent + ". Last checked " + checkedTime + ".";
+    }
   } catch (error) {
     markStale("Could not read status: " + error.message);
+    if (liveStatus) {
+      liveStatus.textContent = "Could not read status";
+    }
   } finally {
-    button.disabled = false;
+    button.removeAttribute("aria-disabled");
+    refreshing = false;
   }
 }
 
-document.getElementById("refresh").addEventListener("click", refresh);
-refresh();
+document.getElementById("refresh").addEventListener("click", () => refresh(true));
+refresh(false);

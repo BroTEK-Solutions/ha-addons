@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -214,5 +215,37 @@ func TestStatusAPIRejectsNonGet(t *testing.T) {
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/status", nil))
 	if recorder.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("expected 405, got %d", recorder.Code)
+	}
+}
+
+func TestStatusPageHTMLSemanticsAndLiveRegion(t *testing.T) {
+	handler, err := newHandler(writeOptions(t, `{}`), "http://127.0.0.1:1/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", recorder.Code)
+	}
+	body := recorder.Body.String()
+	if !strings.Contains(body, `<html lang="en">`) {
+		t.Errorf("status page must declare <html lang=\"en\">")
+	}
+	for _, col := range []string{"Destination", "Result", "Detail"} {
+		want := `<th scope="col">` + col + `</th>`
+		if !strings.Contains(body, want) {
+			t.Errorf("missing column header with scope=\"col\": %s", want)
+		}
+	}
+	statusTags := regexp.MustCompile(`<([a-z]+)\b[^>]*\brole="status"[^>]*>([^<]*)</[a-z]+>`).FindAllStringSubmatch(body, -1)
+	if len(statusTags) != 1 {
+		t.Fatalf("expected exactly 1 role=\"status\" element, got %d", len(statusTags))
+	}
+	if strings.Contains(statusTags[0][0], "hidden") {
+		t.Errorf("role=\"status\" element must not carry hidden attribute: %s", statusTags[0][0])
+	}
+	if statusTags[0][2] != "" {
+		t.Errorf("role=\"status\" element must be empty in initial HTML, got %q", statusTags[0][2])
 	}
 }
