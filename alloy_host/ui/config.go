@@ -86,8 +86,79 @@ func optionHasValue(options map[string]any, key string) bool {
 }
 
 func optionEnabled(options map[string]any, key string) bool {
+	return optionEnabledWithDefault(options, key, false)
+}
+
+func optionEnabledWithDefault(options map[string]any, key string, fallback bool) bool {
 	value, ok := options[key].(bool)
-	return ok && value
+	if !ok {
+		return fallback
+	}
+	return value
+}
+
+func hasNonBlankAdditionalConfig(options map[string]any) bool {
+	additional, ok := options["additional_config"].(string)
+	return ok && strings.TrimSpace(additional) != ""
+}
+
+func localTelemetryActive(options map[string]any, hostProcessesActive bool) bool {
+	if optionHasValue(options, "loki_url") {
+		return true
+	}
+	if optionHasValue(options, "prometheus_url") && (optionEnabledWithDefault(options, "host_metrics", true) ||
+		optionEnabled(options, "homeassistant_metrics") ||
+		optionEnabledWithDefault(options, "alloy_metrics", true) ||
+		optionEnabled(options, "smart_metrics") ||
+		(hostProcessesActive && optionEnabled(options, "process_metrics"))) {
+		return true
+	}
+	if optionHasValue(options, "tempo_url") && optionEnabled(options, "traces_enabled") {
+		return true
+	}
+	if optionHasValue(options, "pyroscope_url") && optionEnabled(options, "alloy_profiling") {
+		return true
+	}
+	return false
+}
+
+func localInactiveTelemetryError(options map[string]any, hostProcessesActive bool) error {
+	var actions []string
+	if optionHasValue(options, "prometheus_url") {
+		metricSwitches := []string{
+			"Host metrics",
+			"Home Assistant Core metrics",
+			"Alloy self-monitoring metrics",
+			"S.M.A.R.T. disk metrics",
+		}
+		if hostProcessesActive {
+			metricSwitches = append(metricSwitches, "Host process metrics")
+		}
+		actions = append(actions, "a metric source ("+joinWithOr(metricSwitches)+")")
+	}
+	if optionHasValue(options, "tempo_url") {
+		actions = append(actions, "Receive and forward OTLP traces")
+	}
+	if optionHasValue(options, "pyroscope_url") {
+		actions = append(actions, "Profile Alloy itself")
+	}
+	return fmt.Errorf(
+		"Local configuration would not send any telemetry: turn on %s, or add Additional Alloy configuration",
+		joinWithOr(actions),
+	)
+}
+
+func joinWithOr(items []string) string {
+	switch len(items) {
+	case 0:
+		return ""
+	case 1:
+		return items[0]
+	case 2:
+		return items[0] + " or " + items[1]
+	default:
+		return strings.Join(items[:len(items)-1], ", ") + ", or " + items[len(items)-1]
+	}
 }
 
 func validateModeRequirements(options map[string]any) error {
@@ -132,10 +203,14 @@ func validateModeRequirements(options map[string]any) error {
 		if optionEnabled(options, "smart_metrics") && !optionHasValue(options, "prometheus_url") {
 			return errors.New("S.M.A.R.T. metrics require a Prometheus endpoint")
 		}
+		hostProcessesActive := currentHostProcessStatus().Active
 		// Only where the pipeline can exist, matching init-alloy: a stale
 		// selection in an App without host process visibility is ignored.
-		if optionEnabled(options, "process_metrics") && currentHostProcessStatus().Active && !optionHasValue(options, "prometheus_url") {
+		if optionEnabled(options, "process_metrics") && hostProcessesActive && !optionHasValue(options, "prometheus_url") {
 			return errors.New("host process metrics require a Prometheus endpoint")
+		}
+		if !localTelemetryActive(options, hostProcessesActive) && !hasNonBlankAdditionalConfig(options) {
+			return localInactiveTelemetryError(options, hostProcessesActive)
 		}
 		for _, auth := range []struct {
 			prefix string
