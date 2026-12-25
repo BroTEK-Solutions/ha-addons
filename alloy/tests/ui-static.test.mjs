@@ -113,9 +113,36 @@ const revoked = [];
 const wizardListeners = {};
 const wizardModeNext = { addEventListener(event, listener) { wizardListeners[`next:${event}`] = listener; } };
 const wizardModeBack = { addEventListener(event, listener) { wizardListeners[`back:${event}`] = listener; } };
-const wizardStarterBack = { addEventListener() {} };
+const wizardStarterBack = { addEventListener(event, listener) { wizardListeners[`starterBack:${event}`] = listener; } };
 const modeStep = { dataset: { wizardStep: "mode" }, hidden: false, querySelectorAll() { return [modeSelect]; } };
 const configHeading = { dataset: { wizardStep: "config" }, hidden: true, querySelectorAll() { return []; } };
+let modeStepHeadingFocuses = 0;
+let configStepHeadingFocuses = 0;
+let starterStepHeadingFocuses = 0;
+const modeStepHeading = {
+  tagName: "H2",
+  tabIndex: -1,
+  focus() {
+    modeStepHeadingFocuses += 1;
+    globalThis.document.activeElement = modeStepHeading;
+  },
+};
+const configStepHeading = {
+  tagName: "H2",
+  tabIndex: -1,
+  focus() {
+    configStepHeadingFocuses += 1;
+    globalThis.document.activeElement = configStepHeading;
+  },
+};
+const starterStepHeading = {
+  tagName: "H2",
+  tabIndex: -1,
+  focus() {
+    starterStepHeadingFocuses += 1;
+    globalThis.document.activeElement = starterStepHeading;
+  },
+};
 const manualSection = { dataset: { mode: "local", manualControl: "", wizardStep: "config" }, hidden: true, querySelectorAll() { return [manualToggle, manualField]; } };
 // The advanced section and the two field wrappers that narrow themselves to the
 // modes which consume them. Document order matters exactly as it does in the
@@ -157,6 +184,12 @@ const fleetCard = {
   hidden: true,
   parentElement: fleetContainer,
   querySelectorAll() { return [fleetUrlField, fleetUsernameField]; },
+};
+const fleetStarterForm = {
+  dataset: { wizardStep: "starter" },
+  hidden: true,
+  parentElement: fleetContainer,
+  querySelectorAll() { return [starterSmartMetricsField]; },
 };
 const saveButton = { type: "submit", disabled: false };
 const requests = [];
@@ -216,6 +249,10 @@ globalThis.document = {
     if (selector === "#wizard-mode-next") return wizardModeNext;
     if (selector === "#wizard-mode-back") return wizardModeBack;
     if (selector === "#wizard-starter-back") return wizardStarterBack;
+    if (selector === "#fleet-starter-form") return fleetStarterForm;
+    if (selector === '[data-wizard-step="mode"] h2') return modeStepHeading;
+    if (selector === '[data-wizard-step="config"] h2') return configStepHeading;
+    if (selector === '[data-wizard-step="starter"] h2') return starterStepHeading;
     return null;
   },
   querySelectorAll(selector) {
@@ -241,6 +278,7 @@ globalThis.document = {
         configHeading,
         fleetContainer,
         fleetCard,
+        fleetStarterForm,
         advancedSection,
         logLevelWrapper,
         additionalConfigWrapper,
@@ -979,6 +1017,147 @@ try {
   configPostOverride = null;
 
   console.log("PASS: #475 notice focus, scroll, and initial-load non-focus verified");
+
+  // --- Regression tests for #476 (AC1..AC3) ---
+  const resetHeadingFocusCounts = () => {
+    modeStepHeadingFocuses = 0;
+    configStepHeadingFocuses = 0;
+    starterStepHeadingFocuses = 0;
+  };
+
+  // AC2: Initial load (unconfigured -> mode step) does not move focus.
+  configGetOverride = null;
+  configPostOverride = null;
+  configFixture = {
+    options: {}, secrets: {}, mode: "", mode_configured: false, legacy_hybrid: false, restart_required: false,
+  };
+  statusFixture = {
+    alloy_ready: false, alloy_healthy: false, safe_mode: false, manual_override: false,
+    recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false },
+  };
+  resetHeadingFocusCounts();
+  globalThis.document.activeElement = sentinelActiveElement;
+  await bootFreshApp();
+  assert.equal(modeStep.hidden, false, "AC2: unconfigured initial load opens mode step");
+  assert.equal(globalThis.document.activeElement, sentinelActiveElement, "AC2: initial load must not move focus");
+  assert.equal(modeStepHeadingFocuses, 0, "AC2: initial load must not focus mode heading");
+
+  // AC1 + AC3: Continue with no mode selected focuses error notice, not step heading.
+  wizardListeners["next:click"]();
+  assert.equal(modeStep.hidden, false, "AC1: Continue without mode must remain on mode step");
+  assert.equal(globalThis.document.activeElement, notice, "AC1: Continue without mode must focus error notice");
+  assert.equal(configStepHeadingFocuses, 0, "AC1: Continue without mode must not focus config heading");
+
+  // AC1 + AC3: Continue in Local mode focuses config step heading.
+  modeSelect.value = "local";
+  modeSelect.checked = true;
+  modeListeners.change();
+  resetHeadingFocusCounts();
+  globalThis.document.activeElement = wizardModeNext;
+  wizardListeners["next:click"]();
+  assert.equal(configHeading.hidden, false, "AC1 (local): Continue must open config step");
+  assert.equal(globalThis.document.activeElement, configStepHeading, "AC1/AC3 (local): Continue must focus config step heading");
+  assert.equal(configStepHeadingFocuses, 1, "AC1 (local): config step heading must be focused once");
+
+  // AC1 + AC3: Change operation mode focuses mode step heading.
+  resetHeadingFocusCounts();
+  globalThis.document.activeElement = wizardModeBack;
+  wizardListeners["back:click"]();
+  assert.equal(modeStep.hidden, false, "AC1: Change operation mode must open mode step");
+  assert.equal(globalThis.document.activeElement, modeStepHeading, "AC1: Change operation mode must focus mode step heading");
+  assert.equal(modeStepHeadingFocuses, 1, "AC1: mode step heading must be focused once");
+
+  // AC1 + AC3: Continue in Fleet mode focuses config step heading.
+  modeSelect.value = "fleet";
+  modeSelect.checked = true;
+  modeListeners.change();
+  resetHeadingFocusCounts();
+  globalThis.document.activeElement = wizardModeNext;
+  wizardListeners["next:click"]();
+  assert.equal(configHeading.hidden, false, "AC1 (fleet): Continue must open config step");
+  assert.equal(globalThis.document.activeElement, configStepHeading, "AC1/AC3 (fleet): Continue must focus config step heading");
+  assert.equal(configStepHeadingFocuses, 1, "AC1 (fleet): config step heading must be focused once");
+
+  // AC2: Reload after Save (without restart) must not move focus to a step heading.
+  resetHeadingFocusCounts();
+  globalThis.document.activeElement = saveButton;
+  formListeners.submit({ preventDefault() {} });
+  await settle();
+  assert.equal(globalThis.document.activeElement, saveButton, "AC2: reload after Save must not move focus to step heading");
+  assert.equal(configStepHeadingFocuses, 0, "AC2: reload after Save must not call config heading focus");
+  assert.equal(modeStepHeadingFocuses, 0, "AC2: reload after Save must not call mode heading focus");
+
+  // AC2 + AC3: Automatic Fleet starter transition must not move focus; Back to Fleet settings must focus config heading.
+  configFixture = {
+    options: { operation_mode: "fleet", fleet_url: "https://fleet.example", fleet_username: "123" },
+    secrets: { gcloud_rw_api_key: true }, mode: "fleet", mode_configured: true, legacy_hybrid: false, restart_required: false,
+  };
+  statusFixture = {
+    alloy_ready: true, alloy_healthy: true, safe_mode: false, manual_override: false,
+    recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false },
+  };
+  resetHeadingFocusCounts();
+  globalThis.document.activeElement = sentinelActiveElement;
+  await bootFreshApp();
+  assert.equal(fleetStarterForm.hidden, false, "AC2/AC3: healthy applied Fleet config automatically opens starter step");
+  assert.equal(globalThis.document.activeElement, sentinelActiveElement, "AC2: automatic starter transition must not move focus");
+  assert.equal(starterStepHeadingFocuses, 0, "AC2: automatic starter transition must not focus starter heading");
+
+  resetHeadingFocusCounts();
+  globalThis.document.activeElement = wizardStarterBack;
+  wizardListeners["starterBack:click"]();
+  assert.equal(fleetStarterForm.hidden, true, "AC1/AC3: Back to Fleet settings must leave starter step");
+  assert.equal(configHeading.hidden, false, "AC1/AC3: Back to Fleet settings must open config step");
+  assert.equal(globalThis.document.activeElement, configStepHeading, "AC1/AC3: Back to Fleet settings must focus config step heading");
+  assert.equal(configStepHeadingFocuses, 1, "AC1/AC3: Back to Fleet settings must focus config heading once");
+
+  // AC3: legacy-hybrid choosing a mode and clicking Continue focuses config step heading.
+  configFixture = {
+    options: { fleet_url: "https://fleet.example", loki_url: "https://logs.example/push" },
+    secrets: {}, mode: "legacy-hybrid", mode_configured: false, legacy_hybrid: true, restart_required: false,
+  };
+  resetHeadingFocusCounts();
+  globalThis.document.activeElement = sentinelActiveElement;
+  await bootFreshApp();
+  assert.equal(modeStep.hidden, false, "AC3 (legacy-hybrid): initial load opens mode step");
+  assert.equal(globalThis.document.activeElement, sentinelActiveElement, "AC2 (legacy-hybrid): initial load must not move focus");
+  modeSelect.value = "local";
+  modeSelect.checked = true;
+  modeListeners.change();
+  globalThis.document.activeElement = wizardModeNext;
+  wizardListeners["next:click"]();
+  assert.equal(configHeading.hidden, false, "AC3 (legacy-hybrid): Continue must open config step");
+  assert.equal(globalThis.document.activeElement, configStepHeading, "AC3 (legacy-hybrid): Continue must focus config step heading");
+  assert.equal(configStepHeadingFocuses, 1, "AC3 (legacy-hybrid): config step heading must be focused once");
+
+  // AC3: Leaving manual override via Change operation mode -> Continue focuses headings on each click.
+  configFixture = {
+    options: { manual_config_enabled: true, manual_config: "logging {}" },
+    secrets: {}, mode: "local", mode_configured: false, legacy_hybrid: false, restart_required: false,
+  };
+  resetHeadingFocusCounts();
+  globalThis.document.activeElement = sentinelActiveElement;
+  await bootFreshApp();
+  assert.equal(configHeading.hidden, false, "AC2 (manual): initial load opens config step");
+  assert.equal(globalThis.document.activeElement, sentinelActiveElement, "AC2 (manual): initial load must not move focus");
+  globalThis.document.activeElement = wizardModeBack;
+  wizardListeners["back:click"]();
+  assert.equal(modeStep.hidden, false, "AC3 (manual): Change operation mode opens mode step");
+  assert.equal(globalThis.document.activeElement, modeStepHeading, "AC3 (manual): Change operation mode must focus mode step heading");
+  modeSelect.value = "local";
+  modeSelect.checked = true;
+  wizardListeners["next:click"]();
+  assert.equal(manualToggle.checked, false, "AC3 (manual): Continue must leave manual override");
+  assert.equal(configHeading.hidden, false, "AC3 (manual): Continue must open config step");
+  assert.equal(globalThis.document.activeElement, configStepHeading, "AC3 (manual): Continue leaving manual override must focus config step heading");
+  assert.equal(configStepHeadingFocuses, 1, "AC3 (manual): config step heading must be focused once");
+
+  // AC1: Step headings in HTML must have tabindex="-1" so programmatic focus works.
+  assert.match(html, /data-wizard-step="mode"[\s\S]*?<h2\b[^>]*\btabindex="-1"/, "AC1: mode step heading must have tabindex=-1");
+  assert.match(html, /data-wizard-step="config"[\s\S]*?<h2\b[^>]*\btabindex="-1"/, "AC1: config step heading must have tabindex=-1");
+  assert.match(html, /data-wizard-step="starter"[\s\S]*?<h2\b[^>]*\btabindex="-1"/, "AC1: starter step heading must have tabindex=-1");
+
+  console.log("PASS: #476 wizard step heading focus on user-driven transitions verified");
 } finally {
   fakeTimers.clear();
   clearBackgroundTimers();

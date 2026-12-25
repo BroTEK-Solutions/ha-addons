@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Grafana Alloy configuration</title>
   <link rel="stylesheet" href="app.css?v=20261225-notice-focus-prewrap">
-  <script src="app.js?v=20261225-notice-focus-prewrap" defer></script>
+  <script src="app.js?v=20261225-wizard-step-focus" defer></script>
 </head>
 <body>
   <header>
@@ -32,7 +32,7 @@
     <form id="config-form">
       <section class="card wizard-choice" data-wizard-step="mode">
         <p class="eyebrow">Step 1 of 3</p>
-        <h2>Choose an operation mode</h2>
+        <h2 tabindex="-1">Choose an operation mode</h2>
         <p class="help">Fleet runs configuration delivered by Grafana Cloud. Local configuration builds pipelines from the options on this page.</p>
         <fieldset class="mode-cards" aria-label="Operation mode">
           <input id="operation_mode" name="operation_mode" value="fleet" type="radio" required>
@@ -48,7 +48,7 @@
 
       <section class="card wizard-heading" data-wizard-step="config" hidden>
         <p class="eyebrow">Step 2 of 3</p>
-        <h2>Configure and validate Alloy</h2>
+        <h2 tabindex="-1">Configure and validate Alloy</h2>
         <p class="help">Enter the settings for the selected mode. Save &amp; restart validates the configuration before applying it.</p>
         <button type="button" id="wizard-mode-back">Change operation mode</button>
       </section>
@@ -75,7 +75,7 @@
 
         <section class="card" id="fleet-starter-form" data-wizard-step="starter" hidden>
           <p class="eyebrow">Step 3 of 3</p>
-          <h2>Fleet starter pipeline</h2>
+          <h2 tabindex="-1">Fleet starter pipeline</h2>
           <p>Alloy is healthy. Optionally choose the telemetry for one starter pipeline. These details are used only to render that Fleet manifest; they do not enable local configuration.</p>
           <p>No endpoint has to be filled in: any endpoint or tenant you leave blank is written as a <code>REPLACE-ME</code> placeholder that you edit in the generated manifest before downloading it.</p>
           <p><code>gcx</code> creates this pipeline once. The App does not reconcile later changes, disable it, or remove it on uninstall. Continue managing it in Fleet Management after creation.</p>

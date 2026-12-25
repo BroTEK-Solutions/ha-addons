@@ -207,6 +207,10 @@ function showWizardStep(step) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
+function focusWizardStepHeading(step) {
+  document.querySelector(`[data-wizard-step="${step}"] h2`)?.focus?.({ preventScroll: true });
+}
+
 function setField(name, value) {
   if (name === "operation_mode") {
     modeSelect.value = value ?? "";
@@ -485,9 +489,17 @@ wizardModeNext.addEventListener("click", () => {
   starterDismissed = true;
   setNotice("");
   showWizardStep("config");
+  focusWizardStepHeading("config");
 });
-wizardModeBack.addEventListener("click", () => showWizardStep("mode"));
-wizardStarterBack.addEventListener("click", () => { starterDismissed = true; showWizardStep("config"); });
+wizardModeBack.addEventListener("click", () => {
+  showWizardStep("mode");
+  focusWizardStepHeading("mode");
+});
+wizardStarterBack.addEventListener("click", () => {
+  starterDismissed = true;
+  showWizardStep("config");
+  focusWizardStepHeading("config");
+});
 manualToggle.addEventListener("change", () => setManualOverride(manualToggle.checked));
 // A settings edit makes an already generated manifest stale, so it is withdrawn.
 // Editing the manifest itself is transient and must not discard that work.
