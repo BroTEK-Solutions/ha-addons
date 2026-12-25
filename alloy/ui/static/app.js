@@ -537,5 +537,29 @@ confirmSettingsRecovery.addEventListener("change", () => {
   recoverSettingsButton.disabled = !confirmSettingsRecovery.checked;
 });
 recoverSettingsButton.addEventListener("click", () => { void recoverSettings(); });
+function linkFormHelpDescriptions() {
+  const seenIds = new Set();
+  document.querySelectorAll("label + .help").forEach((help, index) => {
+    const label = help.previousElementSibling;
+    const control = label?.control || (label?.htmlFor ? document.getElementById?.(label.htmlFor) : null);
+    if (!control) return;
+    if (!help.id) {
+      const base = control.id || control.name || `field-${index}`;
+      let candidate = `${base}-help`;
+      if (seenIds.has(candidate) || document.getElementById?.(candidate)) {
+        candidate = `${base}-help-${index}`;
+      }
+      help.id = candidate;
+    }
+    seenIds.add(help.id);
+    const describedBy = (control.getAttribute?.("aria-describedby") || "").split(/\s+/).filter(Boolean);
+    if (!describedBy.includes(help.id)) {
+      describedBy.push(help.id);
+      control.setAttribute?.("aria-describedby", describedBy.join(" "));
+    }
+  });
+}
+
+linkFormHelpDescriptions();
 loadConfig().catch((error) => setNotice(error.message, "error"));
 loadStatus().catch(() => scheduleFleetHealthPoll());
