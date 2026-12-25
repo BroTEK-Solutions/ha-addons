@@ -26,10 +26,13 @@ const wizardModeBack = document.querySelector("#wizard-mode-back");
 const wizardStarterBack = document.querySelector("#wizard-starter-back");
 let configDirty = false;
 let configApplied = false;
+let restartRequired = false;
+let restarting = false;
 let safeMode = false;
 let alloyReady = false;
 let alloyHealthy = false;
 let healthPollTimer = null;
+let lastStatusMessages = [];
 let wizardStep = "mode";
 let wizardInitialized = false;
 let starterDismissed = false;
@@ -53,8 +56,22 @@ function setNotice(message, kind = "") {
   notice.className = kind;
 }
 
+function renderRuntimeStatus() {
+  const messages = restartRequired
+    ? ["Saved changes are not running yet. Save & restart or restart the App to apply them.", ...lastStatusMessages]
+    : lastStatusMessages;
+  const text = messages.join(" ");
+  const hidden = messages.length === 0;
+  if (runtimeStatus.textContent !== text) {
+    runtimeStatus.textContent = text;
+  }
+  if (runtimeStatus.hidden !== hidden) {
+    runtimeStatus.hidden = hidden;
+  }
+}
+
 async function loadStatus() {
-  const response = await fetch("api/status", { headers: { Accept: "application/json" } });
+  const response = await fetch("api/status", { headers: { Accept: "application/json" }, cache: "no-store" });
   const status = await response.json();
   if (!response.ok) {
     scheduleFleetHealthPoll();
@@ -80,8 +97,8 @@ async function loadStatus() {
     hostProcessesActive = Boolean(hostProcesses.active);
     refreshWizardVisibility();
   }
-  runtimeStatus.textContent = messages.join(" ");
-  runtimeStatus.hidden = messages.length === 0;
+  lastStatusMessages = messages;
+  renderRuntimeStatus();
   updateFleetStarterVisibility();
   scheduleFleetHealthPoll();
 }
@@ -118,12 +135,17 @@ function updateFleetStarterVisibility() {
 }
 
 function scheduleFleetHealthPoll() {
-  const waitingForFleetHealth = modeSelect.value === "fleet" && configApplied && !safeMode && (!alloyReady || !alloyHealthy);
-  if (!waitingForFleetHealth || healthPollTimer) return;
-  healthPollTimer = setTimeout(() => {
+  if (restarting) return;
+  if (!alloyReady || !alloyHealthy) {
+    if (healthPollTimer) return;
+    healthPollTimer = setTimeout(() => {
+      healthPollTimer = null;
+      void loadStatus().catch(() => scheduleFleetHealthPoll());
+    }, 2000);
+  } else if (healthPollTimer) {
+    clearTimeout(healthPollTimer);
     healthPollTimer = null;
-    void loadStatus().catch(() => scheduleFleetHealthPoll());
-  }, 2000);
+  }
 }
 
 // Whether a section applies, reading its own mode and step and ignoring where it
@@ -203,9 +225,9 @@ function setManualOverride(enabled) {
   });
 }
 
-async function loadConfig() {
-  setNotice("Loading configuration…");
-  const response = await fetch("api/config", { headers: { Accept: "application/json" } });
+async function loadConfig({ quiet = false } = {}) {
+  if (!quiet) setNotice("Loading configuration…");
+  const response = await fetch("api/config", { headers: { Accept: "application/json" }, cache: "no-store" });
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || "Could not load configuration");
   Object.entries({ ...defaults, ...data.options }).forEach(([name, value]) => setField(name, value));
@@ -221,14 +243,15 @@ async function loadConfig() {
   });
   setMode(modeSelect.value);
   setManualOverride(manualToggle.checked);
-  configApplied = !data.restart_required;
+  restartRequired = Boolean(data.restart_required);
+  configApplied = !restartRequired;
+  renderRuntimeStatus();
   wizardInitialized = true;
   starterDismissed = false;
   showWizardStep(manualToggle.checked || (data.mode_configured && !data.legacy_hybrid) ? "config" : "mode");
   updateFleetStarterVisibility();
-  scheduleFleetHealthPoll();
   configDirty = false;
-  setNotice("");
+  if (!quiet) setNotice("");
 }
 
 function serialize() {
@@ -272,16 +295,82 @@ async function restartRejection(response) {
   return data.message || "Configuration was saved, but restart could not be requested";
 }
 
-function reconnectWhileRestarting() {
+const RESTART_PROBE_INTERVAL_MS = 500;
+const RESTART_PROBE_TIMEOUT_MS = 60000;
+const PROBE_REQUEST_TIMEOUT_MS = 4000;
+
+function setButtonsDisabled(disabled) {
+  document.querySelectorAll("button").forEach((button) => { button.disabled = disabled; });
+  if (!disabled) {
+    recoverSettingsButton.disabled = !confirmSettingsRecovery.checked;
+  }
+}
+
+function reconnectWhileRestarting(observedOutage = false) {
+  restarting = true;
+  if (healthPollTimer) {
+    clearTimeout(healthPollTimer);
+    healthPollTimer = null;
+  }
   setNotice("Configuration saved. Reconnecting while Alloy restarts…", "success");
-  setTimeout(() => location.reload(), 8000);
+  const deadline = Date.now() + RESTART_PROBE_TIMEOUT_MS;
+  let outageSeen = observedOutage;
+
+  const scheduleProbe = () => {
+    if (Date.now() >= deadline) {
+      restarting = false;
+      setNotice("Timed out waiting for Alloy to restart. Check the App logs and reload this page.", "error");
+      setButtonsDisabled(false);
+      scheduleFleetHealthPoll();
+      return;
+    }
+    setTimeout(() => {
+      void probe();
+    }, RESTART_PROBE_INTERVAL_MS);
+  };
+
+  const probe = async () => {
+    let controller = null;
+    let abortTimer = null;
+    const fetchOptions = { headers: { Accept: "application/json" }, cache: "no-store" };
+    if (typeof AbortController === "function") {
+      controller = new AbortController();
+      fetchOptions.signal = controller.signal;
+      abortTimer = setTimeout(() => controller.abort(), PROBE_REQUEST_TIMEOUT_MS);
+    }
+    try {
+      const response = await fetch("api/config", fetchOptions);
+      if (!response.ok) {
+        outageSeen = true;
+      } else {
+        const contentType = response.headers?.get("Content-Type") || "";
+        const data = await response.json().catch(() => null);
+        const isJSON = contentType === "" || contentType.includes("application/json");
+        if (!isJSON || !data || typeof data !== "object") {
+          outageSeen = true;
+        } else if (data.restart_required === false || outageSeen) {
+          restarting = false;
+          location.reload();
+          return;
+        }
+      }
+    } catch {
+      outageSeen = true;
+    } finally {
+      if (abortTimer !== null) clearTimeout(abortTimer);
+    }
+    scheduleProbe();
+  };
+
+  scheduleProbe();
   return true;
 }
 
 async function save(restart) {
-  if (!reportSavedFormValidity()) return false;
+  if (restarting || !reportSavedFormValidity()) return false;
   setNotice("Validating and saving…");
-  document.querySelectorAll("button").forEach((button) => { button.disabled = true; });
+  setButtonsDisabled(true);
+  let keepButtonsDisabled = false;
   try {
     const response = await fetch("api/config", {
       method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -289,32 +378,40 @@ async function save(restart) {
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.message || "Could not save configuration");
+    configApplied = false;
+    restartRequired = true;
+    configDirty = false;
+    renderRuntimeStatus();
     if (restart) {
       setNotice("Configuration saved. Restarting Alloy; this page will briefly disconnect.", "success");
       let restartResponse;
+      let observedOutage = false;
       try {
         restartResponse = await fetch("api/restart", { method: "POST", headers: { Accept: "application/json" } });
       } catch {
         // Supervisor can terminate this add-on before the browser receives the
         // queued-restart response. Reconnect to establish the actual outcome.
-        return reconnectWhileRestarting();
+        observedOutage = true;
       }
-      const rejection = await restartRejection(restartResponse);
-      if (rejection) throw new Error(rejection);
-      if (!restartResponse.ok) return reconnectWhileRestarting();
-      setTimeout(() => location.reload(), 8000);
+      if (restartResponse) {
+        const rejection = await restartRejection(restartResponse);
+        if (rejection) throw new Error(rejection);
+        if (!restartResponse.ok) observedOutage = true;
+      }
+      keepButtonsDisabled = true;
+      return reconnectWhileRestarting(observedOutage);
     } else {
-      configApplied = false;
+      await loadConfig({ quiet: true });
       setNotice(data.message, "success");
-      await loadConfig();
     }
     return true;
   } catch (error) {
     setNotice(error.message, "error");
     return false;
   } finally {
-    document.querySelectorAll("button").forEach((button) => { button.disabled = false; });
-    recoverSettingsButton.disabled = !confirmSettingsRecovery.checked;
+    if (!keepButtonsDisabled) {
+      setButtonsDisabled(false);
+    }
   }
 }
 
