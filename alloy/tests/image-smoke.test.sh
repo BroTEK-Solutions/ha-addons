@@ -214,3 +214,101 @@ if [ -n "${APPARMOR_PROFILE}" ]; then
 else
     echo "PASS: s6 starts every Alloy service with read-only service definitions"
 fi
+
+echo "== crash-loop backoff and prompt stop in a real s6 container =="
+docker rm -f "${CONTAINER}" >/dev/null
+printf '%s' '{"safe_mode":false,"ui_log_level":"info","alloy_stability_level":"generally-available"}' \
+    >"${tmp}/cache/addons.self.options.config.cache"
+mkdir -p "${tmp}/crash-data"
+chmod 0700 "${tmp}/crash-data"
+printf '%s' '{"schema_version":2,"manual_config_enabled":true,"manual_config":"not valid alloy syntax"}' \
+    >"${tmp}/crash-data/settings.json"
+chmod 0644 "${tmp}/crash-data/settings.json"
+
+crash_boot=${SECONDS}
+docker create --name "${CONTAINER}" \
+    --entrypoint /init \
+    -e SUPERVISOR_TOKEN=smoke \
+    -e CACHE_DIR=/tmp/bashio-cache \
+    -e INGRESS_SOURCE_IP=127.0.0.1 \
+    -v "${tmp}/cache:/tmp/bashio-cache" \
+    "${startup_args[@]}" \
+    "${IMAGE}" >/dev/null
+docker cp "${tmp}/crash-data" "${CONTAINER}:/data"
+docker start "${CONTAINER}" >/dev/null
+
+first_crash_at=""
+for _ in {1..20}; do
+    docker logs "${CONTAINER}" >"${tmp}/crash.log" 2>&1
+    if grep -qF 'service init-alloy successfully started' "${tmp}/crash.log" \
+        && grep -qF 'service alloy-ui successfully started' "${tmp}/crash.log" \
+        && grep -qF 'Alloy exited with code' "${tmp}/crash.log" \
+        && grep -qF 'waiting 30s before restarting' "${tmp}/crash.log" \
+        && docker exec "${CONTAINER}" curl -fsS http://127.0.0.1:8099/healthz >/dev/null 2>&1; then
+        first_crash_at=${SECONDS}
+        break
+    fi
+    if [ "$(docker inspect --format '{{.State.Running}}' "${CONTAINER}")" != true ]; then
+        break
+    fi
+    sleep 1
+done
+if [ -z "${first_crash_at}" ]; then
+    cat "${tmp}/crash.log" >&2
+    echo "FAIL: crashing Alloy did not report the 30s backoff while UI stayed ready" >&2
+    exit 1
+fi
+if [ $((first_crash_at - crash_boot)) -ge 20 ]; then
+    cat "${tmp}/crash.log" >&2
+    echo "FAIL: first start was unexpectedly delayed ($((first_crash_at - crash_boot))s)" >&2
+    exit 1
+fi
+
+# During the 30s backoff, the UI and /healthz must stay up and Alloy must not restart.
+sleep 5
+docker exec "${CONTAINER}" curl -fsS http://127.0.0.1:8099/healthz >/dev/null
+docker exec "${CONTAINER}" curl -fsS http://127.0.0.1:8099/ >/dev/null
+docker logs "${CONTAINER}" >"${tmp}/crash.log" 2>&1
+crash_count="$(grep -cF 'Alloy exited with code' "${tmp}/crash.log" || true)"
+if [ "${crash_count}" -ne 1 ]; then
+    cat "${tmp}/crash.log" >&2
+    echo "FAIL: expected 1 crash during backoff window, saw ${crash_count}" >&2
+    exit 1
+fi
+
+# Wait for the second crash after the 30s backoff completes, then stop during the next backoff.
+second_crash_at=""
+for _ in {1..35}; do
+    docker logs "${CONTAINER}" >"${tmp}/crash.log" 2>&1
+    crash_count="$(grep -cF 'Alloy exited with code' "${tmp}/crash.log" || true)"
+    backoff_count="$(grep -cF 'Waiting 30s before restarting Alloy' "${tmp}/crash.log" || true)"
+    if [ "${crash_count}" -ge 2 ] && [ "${backoff_count}" -ge 2 ]; then
+        second_crash_at=${SECONDS}
+        break
+    fi
+    sleep 1
+done
+if [ -z "${second_crash_at}" ]; then
+    cat "${tmp}/crash.log" >&2
+    echo "FAIL: crashing Alloy did not restart after the 30s backoff" >&2
+    exit 1
+fi
+restart_gap=$((second_crash_at - first_crash_at))
+if [ "${restart_gap}" -lt 25 ]; then
+    cat "${tmp}/crash.log" >&2
+    echo "FAIL: Alloy restarted after ${restart_gap}s instead of ~30s" >&2
+    exit 1
+fi
+
+stop_started=${SECONDS}
+docker stop -t 15 "${CONTAINER}" >/dev/null
+stop_seconds=$((SECONDS - stop_started))
+stop_exit_code="$(docker inspect --format '{{.State.ExitCode}}' "${CONTAINER}")"
+docker logs "${CONTAINER}" >"${tmp}/crash-stop.log" 2>&1
+if [ "${stop_seconds}" -ge 10 ] || [ "${stop_exit_code}" != 0 ]; then
+    cat "${tmp}/crash-stop.log" >&2
+    echo "FAIL: stop during backoff took ${stop_seconds}s with exit ${stop_exit_code}" >&2
+    exit 1
+fi
+grep -qF 'Alloy stopped.' "${tmp}/crash-stop.log"
+echo "PASS: crash-loop waited ${restart_gap}s between starts with UI up and stopped during backoff in ${stop_seconds}s"

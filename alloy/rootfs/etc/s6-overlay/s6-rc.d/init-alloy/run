@@ -23,6 +23,11 @@ HA_LIB_DIR="${HA_LIB_DIR:-${SERVICE_DIR}/../../../../usr/share/ha-lib}"
 
 mkdir -p "${CONFIG_DIR}" "${DATA_DIR}"
 
+# Clear any stale crash-loop backoff marker from a previous container run so
+# the first start is never delayed, even in safe mode.
+RESTART_BACKOFF_MARKER="${RESTART_BACKOFF_MARKER:-/run/alloy-restart-backoff}"
+rm -f "${RESTART_BACKOFF_MARKER}"
+
 # The same Go store used by ingress performs the one-time v1 import. Tests and
 # development bases may not contain the compiled UI yet, so an absent store is
 # represented by a minimal v2 document there.
