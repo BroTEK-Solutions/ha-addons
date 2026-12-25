@@ -364,6 +364,7 @@ jobs:
   init:
     name: Find changed Apps
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -557,6 +558,7 @@ jobs:
       - backlog-freeze
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions: {}
     steps:
       - name: Check every required job outcome
