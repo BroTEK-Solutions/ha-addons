@@ -613,6 +613,56 @@ check_absent "$OUT" 'SENTINELLOKISECRET'
 check_absent "$OUT" 'SENTINELPROMSECRET'
 check_absent "$OUT" 'SENTINELFLEETSECRET'
 
+echo "== live debugging (#465) =="
+# Off by default: LIVE_DEBUGGING=false is byte-identical to LIVE_DEBUGGING unset.
+OUT_UNSET="$(gen OPERATION_MODE=local LOKI_URL=http://loki:3100/loki/api/v1/push)"
+OUT_FALSE="$(gen OPERATION_MODE=local LOKI_URL=http://loki:3100/loki/api/v1/push LIVE_DEBUGGING=false)"
+TESTS=$((TESTS+1))
+if [ "$OUT_UNSET" = "$OUT_FALSE" ]; then
+  pass "live_debugging=false is byte-identical to live_debugging absent (local)"
+else
+  fail "live_debugging=false differs from live_debugging absent (local)"
+fi
+check_absent "$OUT_FALSE" 'livedebugging'
+
+FLEET_UNSET="$(gen OPERATION_MODE=fleet FLEET_URL=https://fleet-management-prod-001.example.invalid)"
+FLEET_FALSE="$(gen OPERATION_MODE=fleet FLEET_URL=https://fleet-management-prod-001.example.invalid LIVE_DEBUGGING=false)"
+TESTS=$((TESTS+1))
+if [ "$FLEET_UNSET" = "$FLEET_FALSE" ]; then
+  pass "live_debugging=false is byte-identical to live_debugging absent (fleet)"
+else
+  fail "live_debugging=false differs from live_debugging absent (fleet)"
+fi
+check_absent "$FLEET_FALSE" 'livedebugging'
+
+# Local mode with live debugging enabled
+OUT="$(gen OPERATION_MODE=local LOKI_URL=http://loki:3100/loki/api/v1/push LIVE_DEBUGGING=true)"
+LIVE_BLOCK="$(block "$OUT" 'livedebugging {')"
+check_contains "$LIVE_BLOCK" 'enabled = true'
+validate_alloy "$OUT" "local-live-debugging"
+
+# Fleet mode with live debugging enabled
+OUT="$(gen OPERATION_MODE=fleet FLEET_URL=https://fleet-management-prod-001.example.invalid \
+  FLEET_USERNAME=987654 LIVE_DEBUGGING=true)"
+LIVE_BLOCK="$(block "$OUT" 'livedebugging {')"
+check_contains "$LIVE_BLOCK" 'enabled = true'
+validate_alloy "$OUT" "fleet-live-debugging"
+
+# Legacy-hybrid mode with live debugging enabled
+OUT="$(gen OPERATION_MODE=legacy-hybrid FLEET_URL=https://fleet-management-prod-001.example.invalid \
+  LOKI_URL=http://loki:3100/loki/api/v1/push LIVE_DEBUGGING=true)"
+LIVE_BLOCK="$(block "$OUT" 'livedebugging {')"
+check_contains "$LIVE_BLOCK" 'enabled = true'
+validate_alloy "$OUT" "legacy-hybrid-live-debugging"
+
+# Fleet starter pipeline NEVER includes livedebugging even when LIVE_DEBUGGING=true (AC2)
+OUT="$(gen OPERATION_MODE=fleet FLEET_REFERENCE_PIPELINE=true \
+  FLEET_URL=https://fleet-management-prod-001.example.invalid FLEET_USERNAME=987654 \
+  LOKI_URL=https://logs.example.net/loki/api/v1/push LOKI_USERNAME=111 \
+  LIVE_DEBUGGING=true)"
+check_absent "$OUT" 'livedebugging'
+validate_alloy "$OUT" "fleet-starter-no-live-debugging"
+
 run_queued_validations
 
 echo ""

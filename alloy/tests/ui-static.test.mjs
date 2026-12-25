@@ -48,6 +48,12 @@ assert.match(html, /data-starter="smart_metrics"[^>]+type="checkbox"/, "Fleet st
 assert.match(html, /name="smart_metrics"[^>]+type="checkbox"/, "Local metrics must offer smart_metrics");
 assert.match(appSource, /smart_metrics:\s*false/, "UI defaults must keep smart_metrics off by default");
 
+// #465 AC1..AC3 live_debugging HTML and default checks
+assert.match(html, /data-mode="local fleet"[^>]*><label class="switch"><input name="live_debugging" type="checkbox"(?![^>]*checked)/, "AC1: live_debugging toggle must be visible in Local and Fleet modes and off by default");
+assert.doesNotMatch(html, /data-starter="live_debugging"/, "AC2: Fleet starter must not offer live_debugging");
+assert.match(html, /name="live_debugging"[\s\S]*?raw telemetry/i, "AC3: live_debugging help text must state that it shows raw telemetry");
+assert.match(appSource, /live_debugging:\s*false/, "UI defaults must keep live_debugging off by default");
+
 // #474 AC1..AC3 HTML structure checks
 assert.match(html, /data-starter="alloy_metrics"[^>]+type="checkbox"[^>]+checked/, "AC1: Fleet starter must enable alloy_metrics by default");
 assert.match(html, /data-starter="logs_system"[^>]+type="checkbox"[^>]+checked/, "AC1: Fleet starter must enable logs_system by default");
@@ -82,6 +88,7 @@ const form = {
     namedItem(name) {
       if (name === "process_metrics") return processMetricsField;
       if (name === "smart_metrics") return smartMetricsField;
+      if (name === "live_debugging") return liveDebuggingField;
       return name === "manual_config_enabled" ? manualToggle : name === "manual_config" ? manualField : null;
     },
   },
@@ -90,7 +97,7 @@ const form = {
   },
   querySelectorAll(selector) {
     if (selector === "[name]:not([disabled]):not([data-secret])") {
-      return [logLevelField, additionalArgsField, additionalConfigField, smartMetricsField, processMetricsField, fleetUrlField, fleetUsernameField]
+      return [logLevelField, liveDebuggingField, additionalArgsField, additionalConfigField, smartMetricsField, processMetricsField, fleetUrlField, fleetUsernameField]
         .filter((field) => !field.disabled);
     }
     return [];
@@ -161,14 +168,16 @@ const manualSection = { dataset: { mode: "local", manualControl: "", wizardStep:
 // page: the section enables its descendants, then a narrower wrapper disables
 // the field that does not apply.
 const logLevelField = { name: "log_level", value: "info", disabled: true, dataset: {} };
+const liveDebuggingField = { name: "live_debugging", type: "checkbox", checked: false, disabled: true, dataset: {} };
 const additionalArgsField = { name: "alloy_additional_args", value: "--disable-support-bundle", disabled: true, dataset: {} };
 const additionalConfigField = { name: "additional_config", value: "", disabled: true, dataset: {} };
 const advancedSection = {
   dataset: { mode: "local fleet manual", wizardStep: "config" },
   hidden: true,
-  querySelectorAll() { return [logLevelField, additionalArgsField, additionalConfigField]; },
+  querySelectorAll() { return [logLevelField, liveDebuggingField, additionalArgsField, additionalConfigField]; },
 };
 const logLevelWrapper = { dataset: { mode: "local fleet" }, hidden: true, querySelectorAll() { return [logLevelField]; } };
+const liveDebuggingWrapper = { dataset: { mode: "local fleet" }, hidden: true, querySelectorAll() { return [liveDebuggingField]; } };
 const additionalConfigWrapper = { dataset: { mode: "local" }, hidden: true, querySelectorAll() { return [additionalConfigField]; } };
 // Host process metrics are offered in Local mode only where host process
 // visibility is active; otherwise the control stays hidden and is never submitted.
@@ -314,6 +323,7 @@ globalThis.document = {
         fleetStarterForm,
         advancedSection,
         logLevelWrapper,
+        liveDebuggingWrapper,
         additionalConfigWrapper,
         localMetricsWrapper,
         processMetricsWrapper,
@@ -563,6 +573,7 @@ manualListeners.change();
 assert.equal(advancedSection.hidden, false, "startup flags must stay visible during a manual override");
 assert.equal(additionalArgsField.disabled, false, "additional startup flags must stay editable during a manual override");
 assert.equal(logLevelField.disabled, true, "the generated log level must not be offered for a manual configuration");
+assert.equal(liveDebuggingField.disabled, true, "generated live debugging must not be offered for a manual configuration");
 assert.equal(additionalConfigField.disabled, true, "appended River blocks must stay Local-only");
 
 formListeners.submit({ preventDefault() {} });
@@ -572,6 +583,7 @@ const overrideSave = requests.filter(({ url, method }) => url === "api/config" &
 const overrideOptions = JSON.parse(overrideSave.body).options;
 assert.equal(overrideOptions.alloy_additional_args, "--disable-support-bundle", "an edited startup flag must be saved from break-glass mode");
 assert.ok(!("log_level" in overrideOptions), "a hidden generated setting must not be submitted");
+assert.ok(!("live_debugging" in overrideOptions), "a hidden live_debugging setting must not be submitted from manual mode");
 assert.ok(!("additional_config" in overrideOptions), "a hidden Local-only setting must not be submitted");
 
 // Choosing Local leaves break-glass mode and restores every generated control.
@@ -579,6 +591,7 @@ modeSelect.checked = true;
 modeListeners.change();
 assert.equal(manualToggle.checked, false, "choosing a mode must leave the manual override");
 assert.equal(logLevelField.disabled, false, "returning to Local must restore the generated log level");
+assert.equal(liveDebuggingField.disabled, false, "returning to Local must restore live debugging");
 assert.equal(additionalConfigField.disabled, false, "returning to Local must restore appended River blocks");
 
 // The Fleet card is nested inside the Fleet mode container and carries only a
@@ -1352,6 +1365,41 @@ try {
   assert.ok(!("homeassistant_metrics" in localSavedOpts), "AC4: starter-only fields must not be serialized into Local save");
 
   console.log("PASS: #474 starter signals, reopen button, step headings, and isolation verified");
+
+  // --- Tests for #465 (live_debugging in Fleet and Local modes, off by default, absent from starter) ---
+  modeSelect.value = "fleet";
+  configFixture = {
+    options: { operation_mode: "fleet", fleet_url: "https://fleet.example", fleet_username: "123" },
+    secrets: { gcloud_rw_api_key: true }, mode: "fleet", mode_configured: true, legacy_hybrid: false, restart_required: false,
+  };
+  statusFixture = {
+    alloy_ready: false, alloy_healthy: false, safe_mode: false, manual_override: false,
+    recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false },
+  };
+  await bootFreshApp();
+  assert.equal(liveDebuggingField.disabled, false, "#465: live_debugging must be enabled in Fleet mode");
+  assert.equal(liveDebuggingField.checked, false, "#465: live_debugging must default to false");
+  liveDebuggingField.checked = true;
+  formListeners.submit({ preventDefault() {} });
+  await settle();
+  const fleetLiveSave = requests.filter(({ url, method }) => url === "api/config" && method === "POST").at(-1);
+  assert.equal(JSON.parse(fleetLiveSave.body).options.live_debugging, true, "#465: Fleet save must persist live_debugging");
+
+  modeSelect.value = "local";
+  configFixture = {
+    options: { operation_mode: "local", prometheus_url: "https://prom.example/api/prom/push", live_debugging: true },
+    secrets: {}, mode: "local", mode_configured: true, legacy_hybrid: false, restart_required: false,
+  };
+  await bootFreshApp();
+  assert.equal(liveDebuggingField.disabled, false, "#465: live_debugging must be enabled in Local mode");
+  assert.equal(liveDebuggingField.checked, true, "#465: stored live_debugging=true must populate checkbox");
+  liveDebuggingField.checked = false;
+  formListeners.submit({ preventDefault() {} });
+  await settle();
+  const localLiveSave = requests.filter(({ url, method }) => url === "api/config" && method === "POST").at(-1);
+  assert.equal(JSON.parse(localLiveSave.body).options.live_debugging, false, "#465: Local save must persist live_debugging=false");
+
+  console.log("PASS: #465 live_debugging toggle visibility, default, and Fleet/Local persistence verified");
 } finally {
   fakeTimers.clear();
   clearBackgroundTimers();

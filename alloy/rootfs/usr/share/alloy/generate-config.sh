@@ -10,6 +10,7 @@
 set -eu
 
 LOG_LEVEL="${LOG_LEVEL:-info}"
+LIVE_DEBUGGING="${LIVE_DEBUGGING:-false}"
 OPERATION_MODE="${OPERATION_MODE:-legacy-hybrid}"
 JOURNAL_PATH="${JOURNAL_PATH:-/var/log/journal}"
 LOKI_URL="${LOKI_URL:-}"
@@ -130,6 +131,15 @@ cat <<ALLOYCONFIG
 
 logging {
   level = "${LOG_LEVEL}"
+}
+ALLOYCONFIG
+fi
+
+if [ "${FLEET_REFERENCE_PIPELINE}" != "true" ] && [ "${LIVE_DEBUGGING}" = "true" ]; then
+cat <<'ALLOYCONFIG'
+
+livedebugging {
+  enabled = true
 }
 ALLOYCONFIG
 fi

@@ -261,7 +261,7 @@ func candidateEnvironment(settings map[string]any) []string {
 		"fleet_url": "FLEET_URL", "fleet_username": "FLEET_USERNAME",
 		"gcloud_rw_api_key": "GCLOUD_RW_API_KEY", "fleet_collector_name": "FLEET_COLLECTOR_NAME",
 		"fleet_attributes": "FLEET_ATTRIBUTES", "fleet_default_attributes": "FLEET_DEFAULT_ATTRIBUTES", "fleet_poll_frequency": "FLEET_POLL_FREQUENCY",
-		"log_level": "LOG_LEVEL", "additional_config": "ADDITIONAL_CONFIG",
+		"log_level": "LOG_LEVEL", "live_debugging": "LIVE_DEBUGGING", "additional_config": "ADDITIONAL_CONFIG",
 	} {
 		if value, present := settings[setting]; present && value != nil {
 			environment = append(environment, variable+"="+fmt.Sprint(value))
