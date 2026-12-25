@@ -146,9 +146,10 @@ const fleetCard = {
   parentElement: fleetContainer,
   querySelectorAll() { return [fleetUrlField, fleetUsernameField]; },
 };
+const saveButton = { type: "submit", disabled: false };
 const requests = [];
 let saveAndRestart;
-const saveRestartButton = { addEventListener(_event, listener) { saveAndRestart = listener; } };
+const saveRestartButton = { disabled: false, addEventListener(_event, listener) { saveAndRestart = listener; } };
 // How the mocked api/restart call answers: "accepted" is this service's own
 // reply, "gateway" is the plain 502 Home Assistant ingress synthesizes once
 // Supervisor has stopped the container, and "rejected" is this service reporting
@@ -205,6 +206,18 @@ globalThis.document = {
     return null;
   },
   querySelectorAll(selector) {
+    if (selector === "button") {
+      return [
+        saveButton,
+        saveRestartButton,
+        recoverSettingsButton,
+        wizardModeNext,
+        wizardModeBack,
+        wizardStarterBack,
+        fleetReferenceButton,
+        downloadButton,
+      ];
+    }
     if (selector === "[data-secret]") return [secretField];
     if (selector === "[data-starter]") return [starterSmartMetricsField];
     // Document order, as the real querySelectorAll returns it: a container
@@ -237,11 +250,39 @@ globalThis.URL = Object.assign(globalThis.URL, {
   createObjectURL(blob) { return `blob:${blob.parts.join("")}`; },
   revokeObjectURL(href) { revoked.push(href); },
 });
-globalThis.location = { hostname: "example.ui.nabu.casa", reload() {} };
+let reloadCount = 0;
+globalThis.location = { hostname: "example.ui.nabu.casa", reload() { reloadCount += 1; } };
 globalThis.window = { scrollTo() {} };
+let statusFixture = null;
+let configGetOverride = null;
+const rawSetTimeout = globalThis.setTimeout;
+const rawClearTimeout = globalThis.clearTimeout;
+const activeBackgroundTimers = new Set();
+globalThis.setTimeout = (callback, delay = 0, ...args) => {
+  const id = rawSetTimeout(() => {
+    activeBackgroundTimers.delete(id);
+    callback(...args);
+  }, delay);
+  if (delay > 0) {
+    activeBackgroundTimers.add(id);
+    if (typeof id?.unref === "function") id.unref();
+  }
+  return id;
+};
+globalThis.clearTimeout = (id) => {
+  activeBackgroundTimers.delete(id);
+  rawClearTimeout(id);
+};
+function clearBackgroundTimers() {
+  for (const id of activeBackgroundTimers) rawClearTimeout(id);
+  activeBackgroundTimers.clear();
+}
 globalThis.fetch = async (url, options = {}) => {
   requests.push({ url, method: options.method || "GET", body: options.body });
   if (url === "api/restart") return restartResponses[restartOutcome];
+  if (url === "api/config" && options.method !== "POST" && configGetOverride) {
+    return configGetOverride();
+  }
   if (url === "api/config" && options.method !== "POST" && settingsUnreadable) {
     return { ok: false, json: async () => ({ message: "Saved settings cannot be read" }) };
   }
@@ -254,6 +295,7 @@ globalThis.fetch = async (url, options = {}) => {
     ok: true,
     async json() {
       if (url === "api/status") {
+        if (statusFixture) return statusFixture;
         return {
           alloy_ready: false, safe_mode: true, manual_override: true, recovery_available: true,
           settings_readable: !settingsUnreadable, host_processes: hostProcessStatus,
@@ -363,27 +405,20 @@ assert.match(notice.textContent, /Save & restart/, "the UI must explain how to a
 // Supervisor stops this container while it is still open. Ingress reports that as
 // a plain 502, which must be read as "already restarting" rather than as a
 // failure - the previous behavior showed a red error on every successful restart.
+clearBackgroundTimers();
 const scheduled = [];
 const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
 globalThis.setTimeout = (callback, delay) => {
   scheduled.push({ callback, delay });
-  return 0;
+  return scheduled.length;
 };
+globalThis.clearTimeout = () => {};
 // The click handler does not return its promise, so the save has to be given the
 // ticks it needs before its outcome is inspected.
 const settle = async () => {
-  for (let tick = 0; tick < 8; tick += 1) await new Promise((resolve) => realSetTimeout(resolve, 0));
+  for (let tick = 0; tick < 8; tick += 1) await new Promise((resolve) => rawSetTimeout(resolve, 0));
 };
-
-restartOutcome = "gateway";
-saveAndRestart();
-await settle();
-assert.equal(notice.className, "success", "an ingress 502 after a restart request must not be shown as an error");
-assert.match(notice.textContent, /Reconnecting while Alloy restarts/, "the UI must reconnect instead of reporting failure");
-assert.ok(
-  scheduled.some(({ delay }) => delay === 8000),
-  "the page must reload once the restarted App is back",
-);
 
 // A restart Supervisor actually refused still has to surface: that answer comes
 // from this service, as its JSON envelope, and never from ingress.
@@ -393,17 +428,39 @@ saveAndRestart();
 await settle();
 assert.equal(notice.className, "error", "a Supervisor refusal must still be reported");
 assert.match(notice.textContent, /Supervisor returned 400 Bad Request/, "the Supervisor message must reach the operator");
-assert.ok(!scheduled.some(({ delay }) => delay === 8000), "a refused restart must not schedule a reload");
+assert.equal(saveRestartButton.disabled, false, "a refused restart must unlock buttons immediately");
+assert.equal(scheduled.length, 0, "a refused restart must not schedule a reconnect probe");
+
+scheduled.length = 0;
+reloadCount = 0;
+restartOutcome = "gateway";
+saveAndRestart();
+await settle();
+assert.equal(notice.className, "success", "an ingress 502 after a restart request must not be shown as an error");
+assert.match(notice.textContent, /Reconnecting while Alloy restarts/, "the UI must reconnect instead of reporting failure");
+assert.equal(saveRestartButton.disabled, true, "Save & restart must keep buttons disabled while probing for recovery");
+const gatewayProbe = scheduled.find(({ delay }) => delay > 0 && delay < 5000);
+assert.ok(gatewayProbe, "the UI must probe for recovery rather than waiting blindly");
+gatewayProbe.callback();
+await settle();
+assert.equal(reloadCount, 1, "gateway 502 restart must reload once recovery JSON returns");
 
 // The ordinary answer, for hosts where the response wins the race.
 scheduled.length = 0;
+reloadCount = 0;
 restartOutcome = "accepted";
 saveAndRestart();
 await settle();
 assert.equal(notice.className, "success");
-assert.ok(scheduled.some(({ delay }) => delay === 8000), "an accepted restart must reload the page");
+assert.equal(saveRestartButton.disabled, true, "accepted restart must keep buttons disabled while probing");
+const acceptedProbe = scheduled.find(({ delay }) => delay > 0 && delay < 5000);
+assert.ok(acceptedProbe, "an accepted restart must schedule recovery probes");
+acceptedProbe.callback();
+await settle();
+assert.equal(reloadCount, 1, "accepted restart must reload once restart_required clears");
 
 globalThis.setTimeout = realSetTimeout;
+globalThis.clearTimeout = realClearTimeout;
 
 // One source of truth for the stability level: the Native App option. The ingress
 // form must not offer it, or the two would disagree.
@@ -552,3 +609,262 @@ await new Promise((resolve) => setTimeout(resolve, 0));
 const smartSave = requests.filter(({ url, method }) => url === "api/config" && method === "POST").pop();
 assert.equal(JSON.parse(smartSave.body).options.smart_metrics, true, "Local save must persist smart_metrics");
 console.log("PASS: host process metrics are offered only where visibility is active, and its state is explained");
+
+// --- Regression tests for #472 (AC1..AC5) ---
+clearBackgroundTimers();
+let fakeNow = 1_000_000;
+const realDateNow = Date.now;
+Date.now = () => fakeNow;
+let nextFakeTimerId = 1;
+const fakeTimers = new Map();
+globalThis.setTimeout = (callback, delay = 0) => {
+  const id = nextFakeTimerId++;
+  fakeTimers.set(id, { callback, delay, fireAt: fakeNow + delay });
+  return id;
+};
+globalThis.clearTimeout = (id) => {
+  fakeTimers.delete(id);
+};
+
+async function bootFreshApp() {
+  fakeTimers.clear();
+  notice.textContent = "";
+  notice.className = "";
+  saveButton.disabled = false;
+  saveRestartButton.disabled = false;
+  reloadCount = 0;
+  delete require.cache[appPath];
+  require(appPath);
+  await settle();
+}
+
+async function runNextFakeTimer() {
+  const entries = Array.from(fakeTimers.entries()).sort((a, b) => a[1].fireAt - b[1].fireAt);
+  if (entries.length === 0) return false;
+  const [id, timer] = entries[0];
+  fakeTimers.delete(id);
+  fakeNow = Math.max(fakeNow, timer.fireAt);
+  timer.callback();
+  await settle();
+  return true;
+}
+
+try {
+  // AC1 & AC2: Save keeps server confirmation after config reload and displays
+  // a persistent "saved changes are not running yet" notice while restart_required=true.
+  configGetOverride = null;
+  configFixture = {
+    options: { operation_mode: "local", prometheus_url: "https://prom.example.net/api/prom/push" },
+    secrets: {}, mode: "local", mode_configured: true, legacy_hybrid: false, restart_required: false,
+  };
+  statusFixture = {
+    alloy_ready: true, alloy_healthy: true, safe_mode: false, manual_override: false,
+    recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false },
+  };
+  await bootFreshApp();
+  assert.equal(runtimeStatus.hidden, true, "AC2: healthy applied config must hide runtime status");
+
+  // Save changes; server now returns restart_required: true on reload.
+  configFixture = {
+    ...configFixture,
+    restart_required: true,
+  };
+  formListeners.submit({ preventDefault() {} });
+  await settle();
+  assert.equal(notice.className, "success", "AC1: Save must retain success styling after config reload");
+  assert.equal(notice.textContent, "saved", "AC1: Save must keep the server confirmation after config reload");
+  assert.equal(runtimeStatus.hidden, false, "AC2: pending restart notice must show after Save");
+  assert.match(runtimeStatus.textContent, /saved changes are not running yet/i, "AC2: must show saved changes are not running yet");
+
+  // Reloading the page while restart_required=true must retain the banner.
+  await bootFreshApp();
+  assert.equal(runtimeStatus.hidden, false, "AC2: pending restart notice must survive page reload");
+  assert.match(runtimeStatus.textContent, /saved changes are not running yet/i, "AC2: pending restart notice must persist across reload");
+
+  // After a normal restart, restart_required=false clears the banner.
+  configFixture = { ...configFixture, restart_required: false };
+  await bootFreshApp();
+  assert.equal(runtimeStatus.hidden, true, "AC2: pending restart notice must clear after a normal restart");
+  assert.doesNotMatch(runtimeStatus.textContent, /saved changes are not running yet/i, "AC2: pending restart text must clear when restart_required is false");
+
+  // AC3: Save & restart keeps buttons disabled and probes until restart_required=false.
+  configFixture = { ...configFixture, restart_required: true };
+  restartOutcome = "accepted";
+  saveAndRestart();
+  await settle();
+  assert.equal(saveRestartButton.disabled, true, "AC3: Save & restart button must stay disabled while probing");
+  assert.equal(saveButton.disabled, true, "AC3: Save button must stay disabled while probing");
+  assert.equal(reloadCount, 0, "AC3: must not reload before restart completes");
+
+  // First probe still sees restart_required=true without outage -> keep waiting.
+  assert.equal(await runNextFakeTimer(), true, "AC3: a recovery probe must be scheduled");
+  assert.equal(reloadCount, 0, "AC3: must not reload while restart_required=true and no outage occurred");
+  assert.equal(saveRestartButton.disabled, true, "AC3: buttons remain disabled between probes");
+
+  // Container restarts normally and clears restart_required -> reload.
+  configFixture = { ...configFixture, restart_required: false };
+  assert.equal(await runNextFakeTimer(), true);
+  assert.equal(reloadCount, 1, "AC3: must reload once restart_required becomes false");
+
+  // AC3: Safe mode never clears restart_required, so reload happens when JSON returns after an observed outage.
+  await bootFreshApp();
+  configFixture = { ...configFixture, restart_required: true };
+  statusFixture = {
+    alloy_ready: false, alloy_healthy: false, safe_mode: true, manual_override: false,
+    recovery_available: true, settings_readable: true, host_processes: { variant: false, active: false },
+  };
+  restartOutcome = "accepted";
+  saveAndRestart();
+  await settle();
+  assert.equal(reloadCount, 0);
+
+  // Probe 1: old container still up with restart_required=true, no outage yet.
+  await runNextFakeTimer();
+  assert.equal(reloadCount, 0, "AC3: safe mode must not reload before an outage is observed");
+
+  // Probe 2: outage (502 non-JSON from ingress).
+  configGetOverride = async () => ({
+    ok: false,
+    status: 502,
+    headers: { get: () => "text/plain" },
+    json: async () => { throw new SyntaxError("Unexpected token"); },
+  });
+  await runNextFakeTimer();
+  assert.equal(reloadCount, 0, "AC3: must not reload during outage");
+  assert.equal(saveRestartButton.disabled, true, "AC3: buttons remain disabled during outage");
+
+  // Probe 3: new safe-mode container answers JSON (still restart_required=true) -> reload.
+  configGetOverride = null;
+  await runNextFakeTimer();
+  assert.equal(reloadCount, 1, "AC3: must reload when JSON returns after an observed outage in safe mode");
+
+  // AC3: Gateway 502 on POST api/restart itself counts as an observed outage.
+  await bootFreshApp();
+  restartOutcome = "gateway";
+  saveAndRestart();
+  await settle();
+  await runNextFakeTimer();
+  assert.equal(reloadCount, 1, "AC3: gateway 502 on restart + subsequent JSON response must reload");
+
+  // AC4: After ~60s without recovery, buttons unlock with a pointer to App logs.
+  statusFixture = {
+    alloy_ready: true, alloy_healthy: true, safe_mode: false, manual_override: false,
+    recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false },
+  };
+  await bootFreshApp();
+  configGetOverride = async () => ({
+    ok: false,
+    status: 502,
+    headers: { get: () => "text/plain" },
+    json: async () => { throw new SyntaxError("Unexpected token"); },
+  });
+  const timeoutStart = fakeNow;
+  restartOutcome = "accepted";
+  saveAndRestart();
+  await settle();
+  let guard = 0;
+  while (fakeTimers.size > 0 && guard < 300) {
+    guard += 1;
+    await runNextFakeTimer();
+  }
+  const elapsed = fakeNow - timeoutStart;
+  assert.equal(reloadCount, 0, "AC4: must not reload on timeout");
+  assert.equal(saveRestartButton.disabled, false, "AC4: Save & restart button must unlock after timeout");
+  assert.equal(saveButton.disabled, false, "AC4: Save button must unlock after timeout");
+  assert.equal(notice.className, "error", "AC4: timeout must report an error notice");
+  assert.match(notice.textContent, /App logs/i, "AC4: timeout notice must point to the App logs");
+  assert.ok(elapsed >= 55_000 && elapsed <= 65_000, `AC4: timeout must occur around 60s (got ${elapsed}ms)`);
+  configGetOverride = null;
+
+  // AC4: Refused restart shows its error and unlocks immediately.
+  await bootFreshApp();
+  restartOutcome = "rejected";
+  saveAndRestart();
+  await settle();
+  assert.equal(notice.className, "error", "AC4: refused restart must show error");
+  assert.match(notice.textContent, /Supervisor returned 400 Bad Request/, "AC4: refused restart must show server message");
+  assert.equal(saveRestartButton.disabled, false, "AC4: refused restart must unlock Save & restart immediately");
+  assert.equal(saveButton.disabled, false, "AC4: refused restart must unlock Save immediately");
+  assert.equal(fakeTimers.size, 0, "AC4: refused restart must not leave probe timers scheduled");
+
+  // AC5: Not-ready status re-polls in local, Fleet, legacy-hybrid, manual override and safe mode,
+  // never discards unsaved edits, and rewrites #runtime-status only when text changes.
+  const ac5Modes = [
+    {
+      name: "local",
+      config: { options: { operation_mode: "local", prometheus_url: "https://prom.example.net/api/prom/push" }, secrets: {}, mode: "local", mode_configured: true, legacy_hybrid: false, restart_required: false },
+      status: { alloy_ready: false, alloy_healthy: false, safe_mode: false, manual_override: false, recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false } },
+    },
+    {
+      name: "fleet",
+      config: { options: { operation_mode: "fleet", fleet_url: "https://fleet.example.net", fleet_username: "123" }, secrets: { gcloud_rw_api_key: true }, mode: "fleet", mode_configured: true, legacy_hybrid: false, restart_required: false },
+      status: { alloy_ready: false, alloy_healthy: false, safe_mode: false, manual_override: false, recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false } },
+    },
+    {
+      name: "legacy-hybrid",
+      config: { options: { fleet_url: "https://fleet.example.net", loki_url: "https://loki.example.net" }, secrets: {}, mode: "legacy-hybrid", mode_configured: false, legacy_hybrid: true, restart_required: false },
+      status: { alloy_ready: false, alloy_healthy: false, safe_mode: false, manual_override: false, recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false } },
+    },
+    {
+      name: "manual",
+      config: { options: { manual_config_enabled: true, manual_config: "logging {}" }, secrets: {}, mode: "local", mode_configured: false, legacy_hybrid: false, restart_required: false },
+      status: { alloy_ready: false, alloy_healthy: false, safe_mode: false, manual_override: true, recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false } },
+    },
+    {
+      name: "safe",
+      config: { options: { operation_mode: "local", prometheus_url: "https://prom.example.net/api/prom/push" }, secrets: {}, mode: "local", mode_configured: true, legacy_hybrid: false, restart_required: false },
+      status: { alloy_ready: false, alloy_healthy: false, safe_mode: true, manual_override: false, recovery_available: true, settings_readable: true, host_processes: { variant: false, active: false } },
+    },
+  ];
+
+  for (const scenario of ac5Modes) {
+    configFixture = scenario.config;
+    statusFixture = { ...scenario.status };
+    await bootFreshApp();
+    assert.ok(fakeTimers.size > 0, `AC5: not-ready status must schedule re-poll in ${scenario.name} mode`);
+
+    // Make an unsaved edit and verify repeated polls do not discard it.
+    additionalArgsField.value = `--unsaved-${scenario.name}`;
+    formListeners.input({ target: additionalArgsField });
+
+    let statusWrites = 0;
+    let currentStatusText = runtimeStatus.textContent;
+    Object.defineProperty(runtimeStatus, "textContent", {
+      configurable: true,
+      get() { return currentStatusText; },
+      set(val) {
+        statusWrites += 1;
+        currentStatusText = val;
+      },
+    });
+
+    // Two polls with unchanged not-ready status: must re-poll and perform 0 textContent writes.
+    await runNextFakeTimer();
+    assert.ok(fakeTimers.size > 0, `AC5: must keep polling while not ready in ${scenario.name} mode`);
+    await runNextFakeTimer();
+    assert.ok(fakeTimers.size > 0, `AC5: must keep polling across repeated not-ready responses in ${scenario.name} mode`);
+    assert.equal(statusWrites, 0, `AC5: #runtime-status must not be rewritten when text is unchanged (${scenario.name})`);
+    assert.equal(additionalArgsField.value, `--unsaved-${scenario.name}`, `AC5: polling must not discard unsaved edits (${scenario.name})`);
+
+    // Transition to ready + healthy -> updates #runtime-status once and stops polling (and keeps unsaved edit + wizard step).
+    statusFixture = { ...scenario.status, alloy_ready: true, alloy_healthy: true };
+    await runNextFakeTimer();
+    assert.equal(statusWrites, 1, `AC5: #runtime-status must update once when status text changes (${scenario.name})`);
+    assert.equal(fakeTimers.size, 0, `AC5: polling must stop once ready and healthy (${scenario.name})`);
+    assert.equal(additionalArgsField.value, `--unsaved-${scenario.name}`, `AC5: ready transition must preserve unsaved edits (${scenario.name})`);
+    if (scenario.name === "fleet") {
+      assert.equal(configHeading.hidden, false, "AC5: Fleet ready transition must not leave config step while unsaved edits exist");
+    }
+
+    delete runtimeStatus.textContent;
+    runtimeStatus.textContent = currentStatusText;
+  }
+
+  console.log("PASS: AC1..AC5 save confirmation, pending restart, reconnect polling, and status polling verified");
+} finally {
+  fakeTimers.clear();
+  clearBackgroundTimers();
+  Date.now = realDateNow;
+  globalThis.setTimeout = rawSetTimeout;
+  globalThis.clearTimeout = rawClearTimeout;
+}
