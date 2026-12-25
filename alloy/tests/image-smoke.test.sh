@@ -219,9 +219,11 @@ echo "== crash-loop backoff and prompt stop in a real s6 container =="
 docker rm -f "${CONTAINER}" >/dev/null
 printf '%s' '{"safe_mode":false,"ui_log_level":"info","alloy_stability_level":"generally-available"}' \
     >"${tmp}/cache/addons.self.options.config.cache"
+mkdir -p "${tmp}/crash-data"
+chmod 0700 "${tmp}/crash-data"
 printf '%s' '{"schema_version":2,"manual_config_enabled":true,"manual_config":"not valid alloy syntax"}' \
-    >"${tmp}/crash-settings.json"
-chmod 0644 "${tmp}/crash-settings.json"
+    >"${tmp}/crash-data/settings.json"
+chmod 0644 "${tmp}/crash-data/settings.json"
 
 crash_boot=${SECONDS}
 docker create --name "${CONTAINER}" \
@@ -232,7 +234,7 @@ docker create --name "${CONTAINER}" \
     -v "${tmp}/cache:/tmp/bashio-cache" \
     "${startup_args[@]}" \
     "${IMAGE}" >/dev/null
-docker cp "${tmp}/crash-settings.json" "${CONTAINER}:/data/settings.json"
+docker cp "${tmp}/crash-data" "${CONTAINER}:/data"
 docker start "${CONTAINER}" >/dev/null
 
 first_crash_at=""
