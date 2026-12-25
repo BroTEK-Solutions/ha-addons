@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.1](https://github.com/BroTEK-Solutions/ha-addons/compare/grafana-sm-browser-v1.4.0...grafana-sm-browser-v1.4.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **grafana-sm:** support tcp, scripted, and grpc check types on status page ([#490](https://github.com/BroTEK-Solutions/ha-addons/issues/490)) ([d82986f](https://github.com/BroTEK-Solutions/ha-addons/commit/d82986f9631cb178616295206f1caea1467f7025))
+* **ui:** add document language, table header scope, and status live regions ([#495](https://github.com/BroTEK-Solutions/ha-addons/issues/495)) ([9540748](https://github.com/BroTEK-Solutions/ha-addons/commit/9540748f13d9d712a92ae653c6ed17502424d8e8))
+
 ## [1.4.0](https://github.com/BroTEK-Solutions/ha-addons/compare/grafana-sm-browser-v1.3.2...grafana-sm-browser-v1.4.0) (2026-12-20)
 
 
