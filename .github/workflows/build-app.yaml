@@ -17,6 +17,7 @@ jobs:
   prepare:
     name: Prepare ${{ inputs.app }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -79,6 +80,7 @@ jobs:
     name: Build ${{ inputs.app }} ${{ matrix.arch }} image
     needs: prepare
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     permissions:
       contents: read
       id-token: write # Required for keyless Cosign signatures.
@@ -117,6 +119,7 @@ jobs:
     needs: [prepare, build]
     if: inputs.publish
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       id-token: write # Required to sign the manifest with keyless Cosign.
       packages: write # Required to publish the generic manifest to GHCR.
