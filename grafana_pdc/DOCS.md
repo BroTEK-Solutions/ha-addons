@@ -250,12 +250,3 @@ For a local development build, temporarily setting `apparmor: false` in its
 Restore confinement after correcting the specific rule; do not leave AppArmor
 disabled as a permanent workaround. Installed repository Apps do not expose
 this developer metadata setting in their normal Configuration form.
-
-The Linux CI check boots the real PDC agent, status page and reporter under an
-enforcing copy of the shipped profile. A local test signer supplies a disposable
-certificate; the reporter reaches a fake Supervisor with no MQTT broker. The
-check verifies certificate writes, service profiles, status-page responses and
-paired allowed/denied filesystem writes. It has no external network access and
-does not establish a Grafana Cloud tunnel or prove MQTT delivery. HAOS startup,
-real Supervisor ingress, broker discovery and a connected tunnel still require
-validation on an actual HAOS installation before this policy change is merged.
