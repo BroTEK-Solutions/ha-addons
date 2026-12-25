@@ -6,9 +6,12 @@ set -euo pipefail
 APP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 IMAGE="${1:-local/ha-grafana-pdc:smoke}"
 CONTAINER="ha-pdc-smoke-$$"
+CRASH_CONTAINER="ha-pdc-crash-smoke-$$"
+tmp="$(mktemp -d)"
 
 cleanup() {
-    docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+    docker rm -f "$CONTAINER" "$CRASH_CONTAINER" >/dev/null 2>&1 || true
+    rm -rf -- "$tmp"
 }
 trap cleanup EXIT
 
@@ -100,3 +103,110 @@ if log="$(docker logs "$CONTAINER" 2>&1)" && grep -qF SMOKE_TEST_TOKEN_NOT_REAL 
 fi
 
 echo "PASS: complete S6 image is healthy with UID/GID 30000 and secret-safe PDC wiring"
+
+echo "== companion services crash-loop backoff and prompt stop in a real s6 container =="
+docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+cat >"${tmp}/fake-ui" <<'EOF'
+#!/usr/bin/env sh
+printf 'fake-ui-start\n' >&2
+exit 1
+EOF
+cat >"${tmp}/fake-reporter" <<'EOF'
+#!/usr/bin/env sh
+printf 'fake-reporter-start\n' >&2
+exit 1
+EOF
+chmod +x "${tmp}/fake-ui" "${tmp}/fake-reporter"
+
+crash_boot=${SECONDS}
+docker run -d --name "$CRASH_CONTAINER" \
+    --cap-drop FOWNER \
+    --mount "type=bind,source=${APP_ROOT}/tests/fixtures/fake-pdc,target=/usr/bin/pdc,readonly" \
+    --mount "type=bind,source=${tmp}/fake-ui,target=/usr/bin/grafana-pdc-ui,readonly" \
+    --mount "type=bind,source=${tmp}/fake-reporter,target=/usr/bin/ha-reporter,readonly" \
+    --mount "type=bind,source=${APP_ROOT}/tests/fixtures/options.valid.json,target=/tmp/.bashio/addons.self.options.config.cache,readonly" \
+    "$IMAGE" >/dev/null
+
+first_crash_at=""
+for _ in $(seq 1 20); do
+    docker logs "$CRASH_CONTAINER" >"${tmp}/crash.log" 2>&1 || true
+    if grep -qF 'fake-ui-start' "${tmp}/crash.log" \
+        && grep -qF 'fake-reporter-start' "${tmp}/crash.log" \
+        && grep -qF 'Status page exited (code 1)' "${tmp}/crash.log" \
+        && grep -qF 'MQTT reporter exited (code 1)' "${tmp}/crash.log" \
+        && docker exec "$CRASH_CONTAINER" curl -fsS http://127.0.0.1:8090/metrics >/dev/null 2>&1; then
+        first_crash_at=${SECONDS}
+        break
+    fi
+    if [[ "$(docker inspect --format '{{.State.Running}}' "$CRASH_CONTAINER")" != true ]]; then
+        break
+    fi
+    sleep 1
+done
+if [[ -z "$first_crash_at" ]]; then
+    cat "${tmp}/crash.log" >&2
+    echo "FAIL: crashing companion services did not log first crash while PDC tunnel stayed ready" >&2
+    exit 1
+fi
+if ((first_crash_at - crash_boot >= 20)); then
+    cat "${tmp}/crash.log" >&2
+    echo "FAIL: first start was unexpectedly delayed ($((first_crash_at - crash_boot))s)" >&2
+    exit 1
+fi
+
+# On the unpatched base, finish sleeps 30s and s6 cuts it off at ~5s, so both
+# services restart after ~6s. Sleep 7s to catch any premature restart while the
+# PDC tunnel stays healthy.
+sleep 7
+docker exec "$CRASH_CONTAINER" curl -fsS http://127.0.0.1:8090/metrics >/dev/null
+docker logs "$CRASH_CONTAINER" >"${tmp}/crash.log" 2>&1
+ui_starts="$(grep -cF 'fake-ui-start' "${tmp}/crash.log" || true)"
+reporter_starts="$(grep -cF 'fake-reporter-start' "${tmp}/crash.log" || true)"
+if [[ "$ui_starts" -ne 1 ]]; then
+    cat "${tmp}/crash.log" >&2
+    echo "FAIL: expected 1 grafana-pdc-ui start during backoff window, saw ${ui_starts}" >&2
+    exit 1
+fi
+if [[ "$reporter_starts" -ne 1 ]]; then
+    cat "${tmp}/crash.log" >&2
+    echo "FAIL: expected 1 grafana-pdc-reporter start during backoff window, saw ${reporter_starts}" >&2
+    exit 1
+fi
+
+second_crash_at=""
+for _ in $(seq 1 35); do
+    docker logs "$CRASH_CONTAINER" >"${tmp}/crash.log" 2>&1
+    ui_starts="$(grep -cF 'fake-ui-start' "${tmp}/crash.log" || true)"
+    reporter_starts="$(grep -cF 'fake-reporter-start' "${tmp}/crash.log" || true)"
+    ui_backoff="$(grep -cF 'Waiting 30s before restarting grafana-pdc-ui' "${tmp}/crash.log" || true)"
+    reporter_backoff="$(grep -cF 'Waiting 30s before restarting grafana-pdc-reporter' "${tmp}/crash.log" || true)"
+    if [[ "$ui_starts" -ge 2 && "$reporter_starts" -ge 2 && "$ui_backoff" -ge 2 && "$reporter_backoff" -ge 2 ]]; then
+        second_crash_at=${SECONDS}
+        break
+    fi
+    sleep 1
+done
+if [[ -z "$second_crash_at" ]]; then
+    cat "${tmp}/crash.log" >&2
+    echo "FAIL: crashing companion services did not restart after the 30s backoff" >&2
+    exit 1
+fi
+restart_gap=$((second_crash_at - first_crash_at))
+if ((restart_gap < 25)); then
+    cat "${tmp}/crash.log" >&2
+    echo "FAIL: companion services restarted after ${restart_gap}s instead of ~30s" >&2
+    exit 1
+fi
+
+stop_started=${SECONDS}
+docker stop -t 15 "$CRASH_CONTAINER" >/dev/null
+stop_seconds=$((SECONDS - stop_started))
+stop_exit_code="$(docker inspect --format '{{.State.ExitCode}}' "$CRASH_CONTAINER")"
+docker logs "$CRASH_CONTAINER" >"${tmp}/crash-stop.log" 2>&1
+if ((stop_seconds >= 10)) || [[ "$stop_exit_code" != 0 ]]; then
+    cat "${tmp}/crash-stop.log" >&2
+    echo "FAIL: stop during backoff took ${stop_seconds}s with exit ${stop_exit_code}" >&2
+    exit 1
+fi
+grep -qF 'Grafana PDC stopped.' "${tmp}/crash-stop.log"
+echo "PASS: companion services waited ${restart_gap}s between starts with PDC healthy and stopped during backoff in ${stop_seconds}s"

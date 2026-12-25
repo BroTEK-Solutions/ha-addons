@@ -8,6 +8,7 @@ INIT="${ADDON_ROOT}/rootfs/etc/s6-overlay/s6-rc.d/init-smartctl-exporter/run"
 RUN="${ADDON_ROOT}/rootfs/etc/s6-overlay/s6-rc.d/smartctl-exporter/run"
 FINISH="${ADDON_ROOT}/rootfs/etc/s6-overlay/s6-rc.d/smartctl-exporter/finish"
 REPORTER_RUN="${ADDON_ROOT}/rootfs/etc/s6-overlay/s6-rc.d/smartctl-exporter-reporter/run"
+REPORTER_FINISH="${ADDON_ROOT}/rootfs/etc/s6-overlay/s6-rc.d/smartctl-exporter-reporter/finish"
 HEALTHCHECK="${ADDON_ROOT}/rootfs/usr/bin/smartctl-exporter-healthcheck"
 USER_EXPORTER="${ADDON_ROOT}/rootfs/etc/s6-overlay/user-bundles.d/user/contents.d/smartctl-exporter"
 USER_REPORTER="${ADDON_ROOT}/rootfs/etc/s6-overlay/user-bundles.d/user/contents.d/smartctl-exporter-reporter"
@@ -21,7 +22,7 @@ fail() { echo "  x $1"; FAILS=$((FAILS + 1)); }
 pass() { echo "  ok $1"; }
 contains() { grep -qF -- "$2" "$1"; }
 
-for script in "${INIT}" "${RUN}" "${FINISH}" "${REPORTER_RUN}" "${HEALTHCHECK}"; do
+for script in "${INIT}" "${RUN}" "${FINISH}" "${REPORTER_RUN}" "${REPORTER_FINISH}" "${HEALTHCHECK}"; do
     if [[ ! -x "${script}" ]]; then
         echo "FAIL: required script is missing or not executable: ${script}" >&2
         exit 1
@@ -84,13 +85,15 @@ run_exporter() {
 echo "== idle mode with empty devices or missing options (AC2) =="
 setup_case
 printf '{"devices":[],"mqtt_enabled":true}\n' >"${tmp}/options.json"
-OPTIONS_FILE="${tmp}/options.json" STATE_DIR="${tmp}/state" bash "${INIT}"
+: >"${tmp}/reporter-restart-backoff"
+OPTIONS_FILE="${tmp}/options.json" STATE_DIR="${tmp}/state" \
+    REPORTER_RESTART_BACKOFF_MARKER="${tmp}/reporter-restart-backoff" bash "${INIT}"
 INIT_RC=$?
 TESTS=$((TESTS + 1))
-if [[ "${INIT_RC}" -ne 0 ]] || [[ "$(cat "${tmp}/state/mode")" != idle ]]; then
-    fail "init-smartctl-exporter did not write idle mode for empty devices"
+if [[ "${INIT_RC}" -ne 0 ]] || [[ "$(cat "${tmp}/state/mode")" != idle ]] || [[ -e "${tmp}/reporter-restart-backoff" ]]; then
+    fail "init-smartctl-exporter did not write idle mode and clear stale reporter backoff marker"
 else
-    pass "init-smartctl-exporter writes idle mode before services start"
+    pass "init-smartctl-exporter writes idle mode and clears stale backoff marker before services start"
 fi
 
 run_exporter "${tmp}/options.json"
@@ -279,6 +282,122 @@ if ! contains "${tmp}/env" 'REPORTER_MQTT_ENABLED=true'; then
     fail "reporter did not default absent mqtt_enabled to true"
 else
     pass "reporter defaults absent mqtt_enabled to true"
+fi
+cleanup; tmp=""
+
+echo "== reporter backoff marks crashes, delays restart, and exits promptly on SIGTERM =="
+run_with_timeout() {
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 5 "$@"
+    else
+        "$@"
+    fi
+}
+
+setup_case
+marker="${tmp}/reporter-restart-backoff"
+
+: >"${marker}"
+RESTART_BACKOFF_MARKER="${marker}" run_with_timeout bash "${REPORTER_FINISH}" 256 15 >/dev/null 2>&1
+rc=$?
+TESTS=$((TESTS + 1))
+if [[ "${rc}" -ne 0 ]] || [[ -e "${marker}" ]]; then
+    fail "reporter finish failed or left backoff marker on SIGTERM (rc=${rc})"
+else
+    pass "reporter finish clears backoff marker on SIGTERM"
+fi
+
+: >"${marker}"
+RESTART_BACKOFF_MARKER="${marker}" run_with_timeout bash "${REPORTER_FINISH}" 0 0 >/dev/null 2>&1
+rc=$?
+TESTS=$((TESTS + 1))
+if [[ "${rc}" -ne 0 ]] || [[ -e "${marker}" ]]; then
+    fail "reporter finish failed or left backoff marker on exit 0 (rc=${rc})"
+else
+    pass "reporter finish clears backoff marker on exit 0"
+fi
+
+rm -f "${marker}"
+out="$(RESTART_BACKOFF_MARKER="${marker}" run_with_timeout bash "${REPORTER_FINISH}" 256 11 2>&1)"
+rc=$?
+TESTS=$((TESTS + 1))
+if [[ "${rc}" -ne 0 ]] || [[ ! -e "${marker}" ]] || ! grep -qF "signal 11" <<<"${out}" || ! grep -qF "30s" <<<"${out}"; then
+    fail "reporter finish did not mark 30s backoff on SIGSEGV (rc=${rc}, out=${out})"
+else
+    pass "reporter finish marks 30s backoff on SIGSEGV and exits promptly"
+fi
+
+rm -f "${marker}"
+out="$(RESTART_BACKOFF_MARKER="${marker}" run_with_timeout bash "${REPORTER_FINISH}" 1 0 2>&1)"
+rc=$?
+TESTS=$((TESTS + 1))
+if [[ "${rc}" -ne 0 ]] || [[ ! -e "${marker}" ]] || ! grep -qF "code 1" <<<"${out}" || ! grep -qF "30s" <<<"${out}"; then
+    fail "reporter finish did not mark 30s backoff on non-zero exit (rc=${rc}, out=${out})"
+else
+    pass "reporter finish marks 30s backoff on non-zero exit and exits promptly"
+fi
+
+printf '{"devices":[]}\n' >"${tmp}/options.json"
+# The generated helper expands TEST_STARTED when it runs, not here.
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\n: >"${TEST_STARTED}"\nexit 0\n' >"${tmp}/bin/reporter-mark"
+chmod +x "${tmp}/bin/reporter-mark"
+
+rm -f "${marker}" "${tmp}/started"
+started_at="${SECONDS}"
+out="$(
+    OPTIONS_FILE="${tmp}/options.json" REPORTER_BIN="${tmp}/bin/reporter-mark" \
+    TEST_STARTED="${tmp}/started" RESTART_BACKOFF_MARKER="${marker}" RESTART_BACKOFF_SECONDS=30 \
+        bash "${REPORTER_RUN}" 2>&1
+)"
+rc=$?
+elapsed=$((SECONDS - started_at))
+TESTS=$((TESTS + 1))
+if [[ "${rc}" -ne 0 ]] || [[ ! -e "${tmp}/started" ]] || [[ "${elapsed}" -ge 3 ]] || grep -qF "waiting " <<<"${out}"; then
+    fail "reporter run delayed or failed without marker (rc=${rc}, elapsed=${elapsed}s, out=${out})"
+else
+    pass "reporter run starts immediately when no backoff marker is present"
+fi
+
+: >"${marker}"
+rm -f "${tmp}/started"
+out="$(
+    OPTIONS_FILE="${tmp}/options.json" REPORTER_BIN="${tmp}/bin/reporter-mark" \
+    TEST_STARTED="${tmp}/started" RESTART_BACKOFF_MARKER="${marker}" RESTART_BACKOFF_SECONDS=1 \
+        bash "${REPORTER_RUN}" 2>&1
+)"
+rc=$?
+TESTS=$((TESTS + 1))
+if [[ "${rc}" -ne 0 ]] || [[ ! -e "${tmp}/started" ]] || [[ -e "${marker}" ]] \
+    || ! grep -qF "waiting 1s before restarting" <<<"${out}"; then
+    fail "reporter run did not wait and clear marker (rc=${rc}, out=${out})"
+else
+    pass "reporter run waits and clears marker before starting reporter"
+fi
+
+: >"${marker}"
+rm -f "${tmp}/started"
+OPTIONS_FILE="${tmp}/options.json" REPORTER_BIN="${tmp}/bin/reporter-mark" \
+    TEST_STARTED="${tmp}/started" RESTART_BACKOFF_MARKER="${marker}" RESTART_BACKOFF_SECONDS=30 \
+    bash "${REPORTER_RUN}" >"${tmp}/backoff-term.out" 2>&1 &
+pid=$!
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    grep -qF 'waiting ' "${tmp}/backoff-term.out" 2>/dev/null && break
+    kill -0 "${pid}" 2>/dev/null || break
+    sleep 0.1
+done
+term_at="${SECONDS}"
+kill -TERM "${pid}" 2>/dev/null || true
+wait "${pid}"
+rc=$?
+elapsed=$((SECONDS - term_at))
+out="$(cat "${tmp}/backoff-term.out")"
+TESTS=$((TESTS + 1))
+if [[ "${rc}" -ne 0 ]] || [[ -e "${tmp}/started" ]] || [[ -e "${marker}" ]] \
+    || [[ "${elapsed}" -ge 5 ]] || ! grep -qF "waiting 30s before restarting" <<<"${out}"; then
+    fail "SIGTERM during reporter backoff did not stop promptly (rc=${rc}, elapsed=${elapsed}s, out=${out})"
+else
+    pass "SIGTERM during reporter backoff exits immediately without starting reporter"
 fi
 cleanup; tmp=""
 
