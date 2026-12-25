@@ -1,6 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -221,5 +225,348 @@ func TestSmartMetricsIsABooleanSetting(t *testing.T) {
 	}
 	if err := validateSettingType("smart_metrics", "true"); err == nil {
 		t.Fatal("smart_metrics accepted a string")
+	}
+}
+
+func TestValidateModeRequirementsLocalActiveTelemetry(t *testing.T) {
+	tests := []struct {
+		name           string
+		hostPID        string
+		options        map[string]any
+		wantErr        bool
+		wantSubstrings []string
+		omitSubstrings []string
+	}{
+		{
+			name: "Prometheus URL with all metric switches off and blank additional_config is rejected",
+			options: map[string]any{
+				"operation_mode":        "local",
+				"prometheus_url":        "https://prom.example/api/prom/push",
+				"host_metrics":          false,
+				"homeassistant_metrics": false,
+				"alloy_metrics":         false,
+				"smart_metrics":         false,
+				"process_metrics":       false,
+				"additional_config":     "",
+			},
+			wantErr: true,
+			wantSubstrings: []string{
+				"Host metrics",
+				"Home Assistant Core metrics",
+				"Alloy self-monitoring metrics",
+				"S.M.A.R.T. disk metrics",
+			},
+			omitSubstrings: []string{"Host process metrics"},
+		},
+		{
+			name: "Prometheus URL with only process_metrics on without host visibility is rejected",
+			options: map[string]any{
+				"operation_mode":  "local",
+				"prometheus_url":  "https://prom.example/api/prom/push",
+				"host_metrics":    false,
+				"alloy_metrics":   false,
+				"process_metrics": true,
+			},
+			wantErr:        true,
+			wantSubstrings: []string{"Host metrics", "Alloy self-monitoring metrics"},
+			omitSubstrings: []string{"Host process metrics"},
+		},
+		{
+			name:    "Prometheus URL with only process_metrics on with host visibility saves",
+			hostPID: "true",
+			options: map[string]any{
+				"operation_mode":  "local",
+				"prometheus_url":  "https://prom.example/api/prom/push",
+				"host_metrics":    false,
+				"alloy_metrics":   false,
+				"process_metrics": true,
+			},
+		},
+		{
+			name:    "Prometheus URL with all metric switches off with host visibility names Host process metrics too",
+			hostPID: "true",
+			options: map[string]any{
+				"operation_mode":  "local",
+				"prometheus_url":  "https://prom.example/api/prom/push",
+				"host_metrics":    false,
+				"alloy_metrics":   false,
+				"process_metrics": false,
+			},
+			wantErr: true,
+			wantSubstrings: []string{
+				"Host metrics",
+				"Home Assistant Core metrics",
+				"Alloy self-monitoring metrics",
+				"S.M.A.R.T. disk metrics",
+				"Host process metrics",
+			},
+		},
+		{
+			name: "Tempo URL with traces off and whitespace-only additional_config is rejected",
+			options: map[string]any{
+				"operation_mode":    "local",
+				"tempo_url":         "https://tempo.example/otlp",
+				"traces_enabled":    false,
+				"additional_config": "  \n\t ",
+			},
+			wantErr:        true,
+			wantSubstrings: []string{"Receive and forward OTLP traces"},
+		},
+		{
+			name: "Pyroscope URL with profiling off is rejected",
+			options: map[string]any{
+				"operation_mode":  "local",
+				"pyroscope_url":   "https://pyroscope.example",
+				"alloy_profiling": false,
+			},
+			wantErr:        true,
+			wantSubstrings: []string{"Profile Alloy itself"},
+		},
+		{
+			name: "Multiple inactive URLs list switches for each configured destination",
+			options: map[string]any{
+				"operation_mode":  "local",
+				"prometheus_url":  "https://prom.example/api/prom/push",
+				"host_metrics":    false,
+				"alloy_metrics":   false,
+				"tempo_url":       "https://tempo.example/otlp",
+				"traces_enabled":  false,
+				"pyroscope_url":   "https://pyroscope.example",
+				"alloy_profiling": false,
+			},
+			wantErr: true,
+			wantSubstrings: []string{
+				"Host metrics",
+				"Receive and forward OTLP traces",
+				"Profile Alloy itself",
+			},
+		},
+		{
+			name: "Loki URL saves even with all log switches off",
+			options: map[string]any{
+				"operation_mode":     "local",
+				"loki_url":           "https://logs.example/loki/api/v1/push",
+				"logs_system":        false,
+				"logs_homeassistant": false,
+				"logs_addons":        false,
+			},
+		},
+		{
+			name: "Prometheus URL with missing host_metrics and alloy_metrics counts them as on",
+			options: map[string]any{
+				"operation_mode": "local",
+				"prometheus_url": "https://prom.example/api/prom/push",
+			},
+		},
+		{
+			name: "Prometheus URL with host_metrics off and missing alloy_metrics counts alloy_metrics as on",
+			options: map[string]any{
+				"operation_mode": "local",
+				"prometheus_url": "https://prom.example/api/prom/push",
+				"host_metrics":   false,
+			},
+		},
+		{
+			name: "Prometheus URL with alloy_metrics off and missing host_metrics counts host_metrics as on",
+			options: map[string]any{
+				"operation_mode": "local",
+				"prometheus_url": "https://prom.example/api/prom/push",
+				"alloy_metrics":  false,
+			},
+		},
+		{
+			name: "Prometheus URL with only homeassistant_metrics on saves",
+			options: map[string]any{
+				"operation_mode":        "local",
+				"prometheus_url":        "https://prom.example/api/prom/push",
+				"host_metrics":          false,
+				"alloy_metrics":         false,
+				"homeassistant_metrics": true,
+			},
+		},
+		{
+			name: "Prometheus URL with only smart_metrics on saves",
+			options: map[string]any{
+				"operation_mode": "local",
+				"prometheus_url": "https://prom.example/api/prom/push",
+				"host_metrics":   false,
+				"alloy_metrics":  false,
+				"smart_metrics":  true,
+			},
+		},
+		{
+			name: "Tempo URL with traces on saves",
+			options: map[string]any{
+				"operation_mode": "local",
+				"tempo_url":      "https://tempo.example/otlp",
+				"traces_enabled": true,
+			},
+		},
+		{
+			name: "Pyroscope URL with profiling on saves",
+			options: map[string]any{
+				"operation_mode":  "local",
+				"pyroscope_url":   "https://pyroscope.example",
+				"alloy_profiling": true,
+			},
+		},
+		{
+			name: "Inactive Tempo URL beside active Loki URL saves",
+			options: map[string]any{
+				"operation_mode": "local",
+				"loki_url":       "https://logs.example/loki/api/v1/push",
+				"tempo_url":      "https://tempo.example/otlp",
+				"traces_enabled": false,
+			},
+		},
+		{
+			name: "Inactive Prometheus URL beside active Tempo URL saves",
+			options: map[string]any{
+				"operation_mode": "local",
+				"prometheus_url": "https://prom.example/api/prom/push",
+				"host_metrics":   false,
+				"alloy_metrics":  false,
+				"tempo_url":      "https://tempo.example/otlp",
+				"traces_enabled": true,
+			},
+		},
+		{
+			name: "Inactive Tempo URL with non-blank additional_config saves",
+			options: map[string]any{
+				"operation_mode":    "local",
+				"tempo_url":         "https://tempo.example/otlp",
+				"traces_enabled":    false,
+				"additional_config": "logging {}",
+			},
+		},
+		{
+			name: "Inactive Prometheus URL with non-blank additional_config saves",
+			options: map[string]any{
+				"operation_mode":    "local",
+				"prometheus_url":    "https://prom.example/api/prom/push",
+				"host_metrics":      false,
+				"alloy_metrics":     false,
+				"additional_config": `prometheus.scrape "custom" {}`,
+			},
+		},
+		{
+			name: "No destination URLs even with non-blank additional_config is rejected",
+			options: map[string]any{
+				"operation_mode":    "local",
+				"additional_config": "logging {}",
+			},
+			wantErr:        true,
+			wantSubstrings: []string{"destination"},
+		},
+		{
+			name: "Fleet mode without local signals is unchanged",
+			options: map[string]any{
+				"operation_mode":    "fleet",
+				"fleet_url":         "https://fleet.example",
+				"fleet_username":    "123",
+				"gcloud_rw_api_key": "secret",
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("ALLOY_HOST_PID", test.hostPID)
+			err := validateModeRequirements(test.options)
+			if !test.wantErr {
+				if err != nil {
+					t.Fatalf("validateModeRequirements() error = %v, want nil", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("validateModeRequirements() = nil, want error containing %v", test.wantSubstrings)
+			}
+			for _, want := range test.wantSubstrings {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("validateModeRequirements() error = %q, want substring %q", err.Error(), want)
+				}
+			}
+			for _, omit := range test.omitSubstrings {
+				if strings.Contains(err.Error(), omit) {
+					t.Errorf("validateModeRequirements() error = %q, did not expect %q", err.Error(), omit)
+				}
+			}
+		})
+	}
+}
+
+func TestConfigAPIRejectsLocalSaveWithNoActiveTelemetry(t *testing.T) {
+	tests := []struct {
+		name           string
+		initial        map[string]any
+		body           string
+		wantStatus     int
+		wantSubstrings []string
+	}{
+		{
+			name: "Tempo URL with traces off returns HTTP 400 naming the switch",
+			initial: map[string]any{
+				"operation_mode": "local",
+				"loki_url":       "https://old-logs.example/push",
+			},
+			body:           `{"options":{"operation_mode":"local","loki_url":"","tempo_url":"https://tempo.example/otlp","traces_enabled":false},"secrets":{}}`,
+			wantStatus:     http.StatusBadRequest,
+			wantSubstrings: []string{"Receive and forward OTLP traces"},
+		},
+		{
+			name:       "Prometheus URL with all metric switches off returns HTTP 400 naming switches",
+			initial:    map[string]any{},
+			body:       `{"options":{"operation_mode":"local","prometheus_url":"https://prom.example/api/prom/push","host_metrics":false,"homeassistant_metrics":false,"alloy_metrics":false,"smart_metrics":false},"secrets":{}}`,
+			wantStatus: http.StatusBadRequest,
+			wantSubstrings: []string{
+				"Host metrics",
+				"Alloy self-monitoring metrics",
+			},
+		},
+		{
+			name:       "Inactive URL with non-blank additional_config saves with HTTP 200",
+			initial:    map[string]any{},
+			body:       `{"options":{"operation_mode":"local","tempo_url":"https://tempo.example/otlp","traces_enabled":false,"additional_config":"logging {}"},"secrets":{}}`,
+			wantStatus: http.StatusOK,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("ALLOY_HOST_PID", "")
+			store := &fakeStore{settings: test.initial}
+			handler, err := newAppHandler(store, fakeValidator{}, &fakeSupervisor{}, "http://127.0.0.1:12345")
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := httptest.NewRequest(http.MethodPost, "/api/config", bytes.NewBufferString(test.body))
+			request.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+
+			if response.Code != test.wantStatus {
+				t.Fatalf("POST /api/config status = %d, want %d; body = %s", response.Code, test.wantStatus, response.Body.String())
+			}
+			var payload apiResponse
+			if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+				t.Fatalf("decode response: %v (body=%s)", err, response.Body.String())
+			}
+			if test.wantStatus == http.StatusBadRequest {
+				if payload.OK {
+					t.Fatalf("expected ok=false in 400 response: %s", response.Body.String())
+				}
+				if store.saves != 0 {
+					t.Fatalf("store.saves = %d, want 0", store.saves)
+				}
+				for _, want := range test.wantSubstrings {
+					if !strings.Contains(payload.Message, want) {
+						t.Errorf("response message = %q, want substring %q", payload.Message, want)
+					}
+				}
+			} else if !payload.OK || store.saves != 1 {
+				t.Fatalf("expected ok=true and saves=1, got ok=%v saves=%d body=%s", payload.OK, store.saves, response.Body.String())
+			}
+		})
 	}
 }

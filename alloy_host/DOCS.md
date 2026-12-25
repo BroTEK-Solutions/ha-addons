@@ -188,6 +188,9 @@ least one destination:
 - a Tempo OTLP/HTTP URL for traces; or
 - a Pyroscope URL for continuous profiles.
 
+Local saves also require at least one active signal for a configured
+destination, or non-empty **Additional Alloy configuration**.
+
 Self-hosted endpoints can omit credentials. Grafana Cloud endpoints normally
 need the numeric tenant or instance ID as the username and an access-policy token
 as the password. Set both halves of a credential pair or neither.
