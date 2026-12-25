@@ -24,8 +24,10 @@ let fleetReferenceFilename = "home-assistant-fleet-pipeline.yaml";
 const wizardModeNext = document.querySelector("#wizard-mode-next");
 const wizardModeBack = document.querySelector("#wizard-mode-back");
 const wizardStarterBack = document.querySelector("#wizard-starter-back");
+const wizardStarterReopen = document.querySelector("#wizard-starter-reopen");
 let configDirty = false;
 let configApplied = false;
+let fleetConfigApplied = false;
 let restartRequired = false;
 let restarting = false;
 let safeMode = false;
@@ -131,8 +133,13 @@ async function recoverSettings() {
   }
 }
 
+function fleetStarterAvailable() {
+  return fleetConfigApplied && modeSelect.value === "fleet" && !manualToggle.checked && configApplied && !safeMode && alloyReady && alloyHealthy;
+}
+
 function updateFleetStarterVisibility() {
-  const available = modeSelect.value === "fleet" && configApplied && !safeMode && alloyReady && alloyHealthy;
+  const available = fleetStarterAvailable();
+  if (wizardStarterReopen) wizardStarterReopen.hidden = !(available && !configDirty);
   if (!wizardInitialized) return;
   if (available && !configDirty && wizardStep === "config" && !starterDismissed) showWizardStep("starter");
   if (!available && wizardStep === "starter") showWizardStep("config");
@@ -253,6 +260,7 @@ async function loadConfig({ quiet = false } = {}) {
   setManualOverride(manualToggle.checked);
   restartRequired = Boolean(data.restart_required);
   configApplied = !restartRequired;
+  fleetConfigApplied = Boolean(data.mode_configured) && data.mode === "fleet" && !data.legacy_hybrid && configApplied && !manualToggle.checked;
   renderRuntimeStatus();
   wizardInitialized = true;
   starterDismissed = false;
@@ -387,9 +395,11 @@ async function save(restart) {
     const data = await response.json();
     if (!response.ok) throw new Error(data.message || "Could not save configuration");
     configApplied = false;
+    fleetConfigApplied = false;
     restartRequired = true;
     configDirty = false;
     renderRuntimeStatus();
+    updateFleetStarterVisibility();
     if (restart) {
       setNotice("Configuration saved. Restarting Alloy; this page will briefly disconnect.", "success");
       let restartResponse;
@@ -500,6 +510,12 @@ wizardStarterBack.addEventListener("click", () => {
   showWizardStep("config");
   focusWizardStepHeading("config");
 });
+wizardStarterReopen?.addEventListener("click", () => {
+  if (!fleetStarterAvailable() || configDirty) return;
+  starterDismissed = false;
+  showWizardStep("starter");
+  focusWizardStepHeading("starter");
+});
 manualToggle.addEventListener("change", () => setManualOverride(manualToggle.checked));
 // A settings edit makes an already generated manifest stale, so it is withdrawn.
 // Editing the manifest itself is transient and must not discard that work.
@@ -508,6 +524,7 @@ function noteFormEdit(event) {
   fleetReference.hidden = true;
   if (event?.target?.dataset?.starter !== undefined) return;
   configDirty = true;
+  updateFleetStarterVisibility();
 }
 form.addEventListener("input", noteFormEdit);
 form.addEventListener("change", noteFormEdit);

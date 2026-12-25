@@ -130,7 +130,7 @@ settings.
 
 Save and restart with the Fleet settings. The UI waits until the saved
 configuration is applied and Alloy is ready and healthy before offering the
-starter step.
+starter step, and Fleet settings lets you reopen it without reloading while that applied configuration stays healthy and unedited.
 
 **No telemetry destination has to be configured.** Select the signals you want
 and choose **Generate Fleet pipeline manifest**. Every endpoint or tenant ID

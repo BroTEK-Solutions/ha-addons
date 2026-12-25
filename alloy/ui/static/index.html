@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Grafana Alloy configuration</title>
   <link rel="stylesheet" href="app.css?v=20261225-notice-focus-prewrap">
-  <script src="app.js?v=20261225-wizard-step-focus" defer></script>
+  <script src="app.js?v=20261225-fleet-starter-signals" defer></script>
 </head>
 <body>
   <header>
@@ -31,7 +31,7 @@
     </section>
     <form id="config-form">
       <section class="card wizard-choice" data-wizard-step="mode">
-        <p class="eyebrow">Step 1 of 3</p>
+        <p class="eyebrow">Step 1</p>
         <h2 tabindex="-1">Choose an operation mode</h2>
         <p class="help">Fleet runs configuration delivered by Grafana Cloud. Local configuration builds pipelines from the options on this page.</p>
         <fieldset class="mode-cards" aria-label="Operation mode">
@@ -47,7 +47,7 @@
       </section>
 
       <section class="card wizard-heading" data-wizard-step="config" hidden>
-        <p class="eyebrow">Step 2 of 3</p>
+        <p class="eyebrow">Step 2</p>
         <h2 tabindex="-1">Configure and validate Alloy</h2>
         <p class="help">Enter the settings for the selected mode. Save &amp; restart validates the configuration before applying it.</p>
         <button type="button" id="wizard-mode-back">Change operation mode</button>
@@ -57,6 +57,7 @@
         <section class="card" data-wizard-step="config" hidden>
           <h2>Fleet Management</h2>
           <p>Copy the URL and numeric username from the Fleet Management API page. The shared key is also available to remotely supplied pipelines as <code>GCLOUD_RW_API_KEY</code>. This App remains a Fleet consumer and never writes, reconciles or removes Fleet resources itself.</p>
+          <button type="button" id="wizard-starter-reopen" hidden>Open Fleet starter pipeline</button>
           <div class="grid">
             <div class="field"><label for="fleet_url">Fleet Management URL</label><p class="help">The complete regional service URL, including <code>https://</code>.</p><input id="fleet_url" name="fleet_url" type="url" required></div>
             <div class="field"><label for="fleet_username">Fleet Management username</label><p class="help">The numeric Fleet instance ID, not an email address.</p><input id="fleet_username" name="fleet_username" autocomplete="username" required></div>
@@ -74,7 +75,7 @@
         </section>
 
         <section class="card" id="fleet-starter-form" data-wizard-step="starter" hidden>
-          <p class="eyebrow">Step 3 of 3</p>
+          <p class="eyebrow">Step 3 (optional)</p>
           <h2 tabindex="-1">Fleet starter pipeline</h2>
           <p>Alloy is healthy. Optionally choose the telemetry for one starter pipeline. These details are used only to render that Fleet manifest; they do not enable local configuration.</p>
           <p>No endpoint has to be filled in: any endpoint or tenant you leave blank is written as a <code>REPLACE-ME</code> placeholder that you edit in the generated manifest before downloading it.</p>
@@ -89,7 +90,17 @@
             <div class="field"><label for="starter_pyroscope_url">Pyroscope endpoint</label><input id="starter_pyroscope_url" data-starter="pyroscope_url" type="url"></div>
             <div class="field"><label for="starter_pyroscope_username">Pyroscope tenant</label><input id="starter_pyroscope_username" data-starter="pyroscope_username"></div>
           </div>
-          <div class="toggles"><label class="switch"><input data-starter="host_metrics" type="checkbox" checked> Host metrics</label><label class="switch"><input data-starter="smart_metrics" type="checkbox"> S.M.A.R.T. disk metrics</label><label class="switch"><input data-starter="logs_homeassistant" type="checkbox" checked> Home Assistant logs</label><label class="switch"><input data-starter="traces_enabled" type="checkbox"> Receive traces</label><label class="switch"><input data-starter="alloy_profiling" type="checkbox"> Profile Alloy</label></div>
+          <div class="toggles">
+            <label class="switch"><input data-starter="host_metrics" type="checkbox" checked> Host metrics</label>
+            <label class="switch"><input data-starter="homeassistant_metrics" type="checkbox"> Home Assistant Core metrics</label>
+            <label class="switch"><input data-starter="alloy_metrics" type="checkbox" checked> Alloy self-monitoring metrics</label>
+            <label class="switch"><input data-starter="smart_metrics" type="checkbox"> S.M.A.R.T. disk metrics</label>
+            <label class="switch"><input data-starter="logs_system" type="checkbox" checked> HAOS system logs</label>
+            <label class="switch"><input data-starter="logs_homeassistant" type="checkbox" checked> Home Assistant Core logs</label>
+            <label class="switch"><input data-starter="logs_addons" type="checkbox" checked> Other App logs</label>
+            <label class="switch"><input data-starter="traces_enabled" type="checkbox"> Receive traces</label>
+            <label class="switch"><input data-starter="alloy_profiling" type="checkbox"> Profile Alloy</label>
+          </div>
           <button type="button" id="generate-fleet-reference">Generate Fleet pipeline manifest</button>
           <button type="button" id="wizard-starter-back">Back to Fleet settings</button>
           <div id="fleet-reference" hidden>
