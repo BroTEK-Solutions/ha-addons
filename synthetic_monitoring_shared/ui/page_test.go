@@ -17,6 +17,8 @@ class Element {
  constructor(){this.children=[];this.textContent='';}
  replaceChildren(...children){this.children=children;}
  append(...children){this.children.push(...children);}
+ setAttribute(){}
+ removeAttribute(){}
  addEventListener(){}
 }
 const elements=new Map();
