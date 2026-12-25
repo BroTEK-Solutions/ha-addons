@@ -11,6 +11,6 @@
   "grafana_sm_browser+FILLER": "0.0.0",
   "hwmon_drivers": "0.3.5",
   "hwmon_drivers+FILLER": "0.0.0",
-  "smartctl_exporter": "0.1.0",
+  "smartctl_exporter": "0.1.1",
   "smartctl_exporter+FILLER": "0.0.0"
 }

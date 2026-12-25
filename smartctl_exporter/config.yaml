@@ -1,5 +1,5 @@
 name: S.M.A.R.T. Disk Health Exporter
-version: 0.1.0
+version: 0.1.1
 slug: smartctl_exporter
 description: >-
   Export S.M.A.R.T. disk health metrics to Prometheus for the storage devices
