@@ -1,16 +1,25 @@
 #!/usr/bin/with-contenv bash
 # shellcheck shell=bash
 # Unlike the exporter itself, a reporter failure must NOT halt the App: disk
-# metrics are the product, these entities are a convenience. Back off so a
-# deterministic fault cannot become a hot restart loop.
+# metrics are the product, these entities are a convenience. Mark a backoff for
+# run so a deterministic fault cannot become a hot restart loop (s6 cuts finish
+# off after 5s).
 declare exit_code="${1:-0}"
 declare exit_signal="${2:-0}"
+RESTART_BACKOFF_MARKER="${RESTART_BACKOFF_MARKER:-/run/smartctl-exporter-reporter-restart-backoff}"
+RESTART_BACKOFF_SECONDS="${RESTART_BACKOFF_SECONDS:-30}"
 
-if [[ "${exit_code}" -eq 256 ]] && [[ "${exit_signal}" -eq 15 ]]; then
+if [[ "${exit_code}" -eq 256 ]] && [[ "${exit_signal}" -ne 15 ]]; then
+    : >"${RESTART_BACKOFF_MARKER}"
+    printf 'smartctl-exporter-reporter: exited on signal %s; the exporter is unaffected. Waiting %ss before restarting.\n' "${exit_signal}" "${RESTART_BACKOFF_SECONDS}" >&2
     exit 0
 fi
-if [[ "${exit_code}" -ne 0 ]]; then
-    printf 'smartctl-exporter-reporter: exited (code %s); the exporter is unaffected. Retrying shortly.\n' "${exit_code}" >&2
-    sleep 30
+
+if [[ "${exit_code}" -ne 0 ]] && [[ "${exit_code}" -ne 256 ]]; then
+    : >"${RESTART_BACKOFF_MARKER}"
+    printf 'smartctl-exporter-reporter: exited (code %s); the exporter is unaffected. Waiting %ss before restarting.\n' "${exit_code}" "${RESTART_BACKOFF_SECONDS}" >&2
+    exit 0
 fi
+
+rm -f "${RESTART_BACKOFF_MARKER}"
 exit 0

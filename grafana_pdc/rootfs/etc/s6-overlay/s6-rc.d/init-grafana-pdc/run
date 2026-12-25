@@ -5,6 +5,10 @@ set -euo pipefail
 
 data_dir="${DATA_DIR:-/data}"
 ssh_dir="${data_dir}/ssh"
+REPORTER_RESTART_BACKOFF_MARKER="${REPORTER_RESTART_BACKOFF_MARKER:-/run/grafana-pdc-reporter-restart-backoff}"
+UI_RESTART_BACKOFF_MARKER="${UI_RESTART_BACKOFF_MARKER:-/run/grafana-pdc-ui-restart-backoff}"
+
+rm -f "${REPORTER_RESTART_BACKOFF_MARKER}" "${UI_RESTART_BACKOFF_MARKER}"
 
 mkdir -p "${ssh_dir}"
 chown 30000:30000 "${ssh_dir}"

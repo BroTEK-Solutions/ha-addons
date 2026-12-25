@@ -1,16 +1,25 @@
 #!/usr/bin/with-contenv bashio
 # shellcheck shell=bash
 # Unlike the PDC agent itself, a reporter failure must NOT halt the App: the
-# tunnel is the product, these entities are a convenience. Back off so a
-# deterministic fault cannot become a hot restart loop.
+# tunnel is the product, these entities are a convenience. Mark a backoff for
+# run so a deterministic fault cannot become a hot restart loop (s6 cuts finish
+# off after 5s).
 declare exit_code="${1:-0}"
 declare exit_signal="${2:-0}"
+RESTART_BACKOFF_MARKER="${RESTART_BACKOFF_MARKER:-/run/grafana-pdc-reporter-restart-backoff}"
+RESTART_BACKOFF_SECONDS="${RESTART_BACKOFF_SECONDS:-30}"
 
-if [[ "${exit_code}" -eq 256 ]] && [[ "${exit_signal}" -eq 15 ]]; then
+if [[ "${exit_code}" -eq 256 ]] && [[ "${exit_signal}" -ne 15 ]]; then
+    : >"${RESTART_BACKOFF_MARKER}"
+    bashio::log.warning "MQTT reporter exited on signal ${exit_signal}; the PDC tunnel is unaffected. Waiting ${RESTART_BACKOFF_SECONDS}s before restarting."
     exit 0
 fi
-if [[ "${exit_code}" -ne 0 ]]; then
-    bashio::log.warning "MQTT reporter exited (code ${exit_code}); the PDC tunnel is unaffected. Retrying shortly."
-    sleep 30
+
+if [[ "${exit_code}" -ne 0 ]] && [[ "${exit_code}" -ne 256 ]]; then
+    : >"${RESTART_BACKOFF_MARKER}"
+    bashio::log.warning "MQTT reporter exited (code ${exit_code}); the PDC tunnel is unaffected. Waiting ${RESTART_BACKOFF_SECONDS}s before restarting."
+    exit 0
 fi
+
+rm -f "${RESTART_BACKOFF_MARKER}"
 exit 0

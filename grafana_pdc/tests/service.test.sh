@@ -7,6 +7,10 @@ ADDON_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 INIT="${ADDON_ROOT}/rootfs/etc/s6-overlay/s6-rc.d/init-grafana-pdc/run"
 RUN="${ADDON_ROOT}/rootfs/etc/s6-overlay/s6-rc.d/grafana-pdc/run"
 FINISH="${ADDON_ROOT}/rootfs/etc/s6-overlay/s6-rc.d/grafana-pdc/finish"
+REPORTER_RUN="${ADDON_ROOT}/rootfs/etc/s6-overlay/s6-rc.d/grafana-pdc-reporter/run"
+REPORTER_FINISH="${ADDON_ROOT}/rootfs/etc/s6-overlay/s6-rc.d/grafana-pdc-reporter/finish"
+UI_RUN="${ADDON_ROOT}/rootfs/etc/s6-overlay/s6-rc.d/grafana-pdc-ui/run"
+UI_FINISH="${ADDON_ROOT}/rootfs/etc/s6-overlay/s6-rc.d/grafana-pdc-ui/finish"
 USER_CONTENT="${ADDON_ROOT}/rootfs/etc/s6-overlay/user-bundles.d/user/contents.d/grafana-pdc"
 INIT_DEPENDENCY="${ADDON_ROOT}/rootfs/etc/s6-overlay/s6-rc.d/grafana-pdc/dependencies.d/init-grafana-pdc"
 BASHIO_BIN="${BASHIO_BIN:-${ADDON_ROOT}/tests/fixtures/bashio}"
@@ -48,6 +52,10 @@ absent() { ! grep -qF -- "$2" "$1"; }
 need_file "${INIT}"
 need_file "${RUN}"
 need_file "${FINISH}"
+need_file "${REPORTER_RUN}"
+need_file "${REPORTER_FINISH}"
+need_file "${UI_RUN}"
+need_file "${UI_FINISH}"
 need_path "${USER_CONTENT}"
 need_path "${INIT_DEPENDENCY}"
 need_file "${BASHIO_BIN}"
@@ -105,6 +113,8 @@ run_init() {
     printf '%s' "$1" >"${tmp}/cache/addons.self.options.config.cache"
     INIT_OUT="$(
         CACHE_DIR="${tmp}/cache" DATA_DIR="${tmp}/data" \
+        REPORTER_RESTART_BACKOFF_MARKER="${tmp}/reporter-restart-backoff" \
+        UI_RESTART_BACKOFF_MARKER="${tmp}/ui-restart-backoff" \
             "${BASHIO_BIN}" "${INIT}" 2>&1
     )"
     INIT_RC=$?
@@ -173,6 +183,8 @@ if [ "$(id -u)" -ne 0 ]; then
     echo "  SKIP init ownership check requires root; the HA base-image run covers it"
 else
     setup_case
+    : >"${tmp}/reporter-restart-backoff"
+    : >"${tmp}/ui-restart-backoff"
     run_init "$(base_options)"
     TESTS=$((TESTS + 1))
     if [ "${INIT_RC}" -ne 0 ]; then
@@ -181,8 +193,10 @@ else
         fail "init service did not make /data/ssh mode 0700"
     elif [ "$(file_owner "${tmp}/data/ssh")" != "30000:30000" ]; then
         fail "init service did not assign UID/GID 30000"
+    elif [ -e "${tmp}/reporter-restart-backoff" ] || [ -e "${tmp}/ui-restart-backoff" ]; then
+        fail "init service did not clear stale companion backoff markers"
     else
-        pass "init service makes /data/ssh owner-only for PDC UID/GID"
+        pass "init service makes /data/ssh owner-only and clears stale backoff markers"
     fi
     cleanup; tmp=""
 fi
@@ -362,6 +376,158 @@ else
     pass "unexpected finish preserves the exit code and halts the App"
 fi
 cleanup; tmp=""
+
+echo "== companion services preserve 30s backoff and stop promptly on SIGTERM =="
+run_with_timeout() {
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 5 "$@"
+    else
+        "$@"
+    fi
+}
+
+check_companion_backoff() {
+    local name="$1" run_script="$2" finish_script="$3" bin_env="$4"
+    local started_file marker_file options_file out rc started_at elapsed term_at pid
+
+    setup_case
+    printf '%s' '{}' >"${tmp}/cache/addons.self.options.config.cache"
+    printf '{"mqtt_enabled":false}\n' >"${tmp}/options.json"
+    started_file="${tmp}/started"
+    marker_file="${tmp}/restart-backoff"
+    options_file="${tmp}/options.json"
+    # The generated helper expands PDC_STARTED_FILE when it runs, not here.
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\n: >"${PDC_STARTED_FILE}"\nexit 0\n' >"${tmp}/bin/companion"
+    chmod +x "${tmp}/bin/companion"
+
+    # finish: SIGTERM clears marker
+    : >"${marker_file}"
+    out="$(
+        CACHE_DIR="${tmp}/cache" RESTART_BACKOFF_MARKER="${marker_file}" \
+            run_with_timeout "${BASHIO_BIN}" "${finish_script}" 256 15 2>&1
+    )"
+    rc=$?
+    TESTS=$((TESTS + 1))
+    if [ "${rc}" -ne 0 ] || [ -e "${marker_file}" ]; then
+        fail "${name} finish failed or left marker on SIGTERM (rc=${rc})"
+    else
+        pass "${name} finish clears marker on SIGTERM"
+    fi
+
+    # finish: exit 0 clears marker
+    : >"${marker_file}"
+    out="$(
+        CACHE_DIR="${tmp}/cache" RESTART_BACKOFF_MARKER="${marker_file}" \
+            run_with_timeout "${BASHIO_BIN}" "${finish_script}" 0 0 2>&1
+    )"
+    rc=$?
+    TESTS=$((TESTS + 1))
+    if [ "${rc}" -ne 0 ] || [ -e "${marker_file}" ]; then
+        fail "${name} finish failed or left marker on exit 0 (rc=${rc})"
+    else
+        pass "${name} finish clears marker on exit 0"
+    fi
+
+    # finish: SIGSEGV sets marker and exits without sleeping
+    rm -f "${marker_file}"
+    out="$(
+        CACHE_DIR="${tmp}/cache" RESTART_BACKOFF_MARKER="${marker_file}" \
+            run_with_timeout "${BASHIO_BIN}" "${finish_script}" 256 11 2>&1
+    )"
+    rc=$?
+    TESTS=$((TESTS + 1))
+    if [ "${rc}" -ne 0 ] || [ ! -e "${marker_file}" ] \
+        || ! grep -qF "signal 11" <<<"${out}" || ! grep -qF "30s" <<<"${out}"; then
+        fail "${name} finish did not mark 30s backoff on SIGSEGV (rc=${rc}, out=${out})"
+    else
+        pass "${name} finish marks 30s backoff on SIGSEGV and exits promptly"
+    fi
+
+    # finish: non-zero exit sets marker and exits without sleeping
+    rm -f "${marker_file}"
+    out="$(
+        CACHE_DIR="${tmp}/cache" RESTART_BACKOFF_MARKER="${marker_file}" \
+            run_with_timeout "${BASHIO_BIN}" "${finish_script}" 1 0 2>&1
+    )"
+    rc=$?
+    TESTS=$((TESTS + 1))
+    if [ "${rc}" -ne 0 ] || [ ! -e "${marker_file}" ] \
+        || ! grep -qF "code 1" <<<"${out}" || ! grep -qF "30s" <<<"${out}"; then
+        fail "${name} finish did not mark 30s backoff on non-zero exit (rc=${rc}, out=${out})"
+    else
+        pass "${name} finish marks 30s backoff on non-zero exit and exits promptly"
+    fi
+
+    # run: no marker starts immediately
+    rm -f "${marker_file}" "${started_file}"
+    started_at="${SECONDS}"
+    out="$(
+        env CACHE_DIR="${tmp}/cache" OPTIONS_FILE="${options_file}" \
+            "${bin_env}=${tmp}/bin/companion" PDC_STARTED_FILE="${started_file}" \
+            RESTART_BACKOFF_MARKER="${marker_file}" RESTART_BACKOFF_SECONDS=30 \
+            "${BASHIO_BIN}" "${run_script}" 2>&1
+    )"
+    rc=$?
+    elapsed=$((SECONDS - started_at))
+    TESTS=$((TESTS + 1))
+    if [ "${rc}" -ne 0 ] || [ ! -e "${started_file}" ] || [ "${elapsed}" -ge 3 ] \
+        || grep -qF "Waiting " <<<"${out}"; then
+        fail "${name} run delayed or failed without marker (rc=${rc}, elapsed=${elapsed}s, out=${out})"
+    else
+        pass "${name} run starts immediately when no backoff marker is present"
+    fi
+
+    # run: marker triggers backoff, clears marker, then starts
+    : >"${marker_file}"
+    rm -f "${started_file}"
+    out="$(
+        env CACHE_DIR="${tmp}/cache" OPTIONS_FILE="${options_file}" \
+            "${bin_env}=${tmp}/bin/companion" PDC_STARTED_FILE="${started_file}" \
+            RESTART_BACKOFF_MARKER="${marker_file}" RESTART_BACKOFF_SECONDS=1 \
+            "${BASHIO_BIN}" "${run_script}" 2>&1
+    )"
+    rc=$?
+    TESTS=$((TESTS + 1))
+    if [ "${rc}" -ne 0 ] || [ ! -e "${started_file}" ] || [ -e "${marker_file}" ] \
+        || ! grep -qF "Waiting 1s before restarting ${name}" <<<"${out}"; then
+        fail "${name} run did not wait and clear marker (rc=${rc}, out=${out})"
+    else
+        pass "${name} run waits and clears marker before starting"
+    fi
+
+    # run: SIGTERM during 30s backoff exits immediately without starting binary
+    : >"${marker_file}"
+    rm -f "${started_file}"
+    env CACHE_DIR="${tmp}/cache" OPTIONS_FILE="${options_file}" \
+        "${bin_env}=${tmp}/bin/companion" PDC_STARTED_FILE="${started_file}" \
+        RESTART_BACKOFF_MARKER="${marker_file}" RESTART_BACKOFF_SECONDS=30 \
+        "${BASHIO_BIN}" "${run_script}" >"${tmp}/backoff-term.out" 2>&1 &
+    pid=$!
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+        grep -qF 'Waiting ' "${tmp}/backoff-term.out" 2>/dev/null && break
+        kill -0 "${pid}" 2>/dev/null || break
+        sleep 0.1
+    done
+    term_at="${SECONDS}"
+    kill -TERM "${pid}" 2>/dev/null || true
+    wait "${pid}"
+    rc=$?
+    elapsed=$((SECONDS - term_at))
+    out="$(cat "${tmp}/backoff-term.out")"
+    TESTS=$((TESTS + 1))
+    if [ "${rc}" -ne 0 ] || [ -e "${started_file}" ] || [ -e "${marker_file}" ] \
+        || [ "${elapsed}" -ge 5 ] || ! grep -qF "Waiting 30s before restarting ${name}" <<<"${out}"; then
+        fail "${name} SIGTERM during backoff did not stop promptly (rc=${rc}, elapsed=${elapsed}s, out=${out})"
+    else
+        pass "${name} SIGTERM during backoff exits immediately without starting binary"
+    fi
+
+    cleanup; tmp=""
+}
+
+check_companion_backoff "grafana-pdc-reporter" "${REPORTER_RUN}" "${REPORTER_FINISH}" "REPORTER_BIN"
+check_companion_backoff "grafana-pdc-ui" "${UI_RUN}" "${UI_FINISH}" "UI_BIN"
 
 echo
 echo "== RESULTS: $((TESTS - FAILS))/${TESTS} checks passed =="
