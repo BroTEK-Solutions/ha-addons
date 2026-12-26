@@ -157,6 +157,7 @@ for bad_case in \
     'relative device path|{"devices":["nvme0"]}' \
     'path traversal|{"devices":["/dev/../etc/passwd"]}' \
     'empty device entry|{"devices":[""]}' \
+    'multiline device entry|{"devices":["/dev/synthetic-first\n/dev/synthetic-second"]}' \
     'flag injection|{"devices":["--smartctl.scan"]}'; do
     label="${bad_case%%|*}"
     payload="${bad_case#*|}"
