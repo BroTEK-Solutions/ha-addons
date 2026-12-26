@@ -1248,6 +1248,21 @@ try {
   assert.equal(globalThis.document.activeElement, configStepHeading, "AC3 (manual): Continue leaving manual override must focus config step heading");
   assert.equal(configStepHeadingFocuses, 1, "AC3 (manual): config step heading must be focused once");
 
+  // #518: Unticking the override itself must also leave a manual-only configuration.
+  await bootFreshApp();
+  assert.equal(manualToggle.checked, true, "#518: load a manual-only configuration before exiting it");
+  manualToggle.checked = false;
+  manualListeners.change();
+  assert.equal(modeStep.hidden, false, "#518: turning off a manual-only override must show mode selection");
+  assert.equal(configHeading.hidden, true, "#518: don't leave a blank settings step after disabling the override");
+  assert.equal(modeSelect.disabled, false, "#518: the mode choices must be usable after disabling the override");
+  assert.equal(globalThis.document.activeElement, modeStepHeading, "#518: moving to mode selection must focus its heading");
+
+  const manualNotice = html.match(/id="manual-config-panel"[^>]*>\s*<aside>([^]*?)<\/aside>/)?.[1] ?? "";
+  for (const name of ["LOKI_PASSWORD", "PROMETHEUS_PASSWORD", "TEMPO_PASSWORD", "PYROSCOPE_PASSWORD", "GCLOUD_RW_API_KEY"]) {
+    assert.match(manualNotice, new RegExp(`\\b${name}\\b`), `#518: the manual override notice must name ${name}`);
+  }
+
   // AC1: Step headings in HTML must have tabindex="-1" so programmatic focus works.
   assert.match(html, /data-wizard-step="mode"[\s\S]*?<h2\b[^>]*\btabindex="-1"/, "AC1: mode step heading must have tabindex=-1");
   assert.match(html, /data-wizard-step="config"[\s\S]*?<h2\b[^>]*\btabindex="-1"/, "AC1: config step heading must have tabindex=-1");
