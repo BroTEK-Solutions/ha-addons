@@ -9,6 +9,9 @@ import sys
 from pathlib import Path
 from typing import NoReturn
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tests.apparmor_rules import is_writable_file_rule
+
 APP_DIR = Path(__file__).resolve().parents[1]
 DOCKERFILE = APP_DIR / "Dockerfile"
 APPARMOR = APP_DIR / "apparmor.txt"
@@ -158,11 +161,7 @@ def main() -> None:
     if "file," in outer_rules:
         fail("outer AppArmor profile must not grant unrestricted file access")
     require(outer_profile, "/{,**} rm,", "outer AppArmor reads and memory maps must remain broad")
-    writable_rules = set()
-    for rule in outer_rules:
-        permissions = re.search(r"\s+([a-z]+),$", rule)
-        if rule.startswith(("/", "@")) and permissions and "w" in permissions.group(1):
-            writable_rules.add(rule)
+    writable_rules = {rule for rule in outer_rules if is_writable_file_rule(rule)}
     if writable_rules != {
         "/etc/services.d/** rwix,",
         "/etc/cont-init.d/** rwix,",

@@ -1,5 +1,6 @@
 """AppArmor file rule checks for App image contracts."""
 
+import re
 import shutil
 import subprocess
 import sys
@@ -11,6 +12,97 @@ _UNEXPECTED_WRITABLE_RULES = (
     "/usr/** a,",
     "owner /data/** rw,",
     "file, # blanket file rule",
+)
+
+
+_APPARMOR_FILE_PERMS = re.compile(r"^[rwalkmxipPuUcC]+$")
+_APPARMOR_FILE_QUALIFIERS = frozenset({"audit", "deny", "allow", "owner", "file"})
+
+
+def _strip_apparmor_comment(line: str) -> str:
+    in_quotes = False
+    escaped = False
+    for idx, ch in enumerate(line):
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\":
+            escaped = True
+            continue
+        if ch == '"':
+            in_quotes = not in_quotes
+            continue
+        if ch == "#" and not in_quotes:
+            return line[:idx].strip()
+    return line.strip()
+
+
+def _is_apparmor_path(token: str) -> bool:
+    unquoted = token[1:-1] if len(token) >= 2 and token[0] == '"' and token[-1] == '"' else token
+    return unquoted.startswith(("/", "@{"))
+
+
+def is_writable_file_rule(rule: str) -> bool:
+    """Return True if an AppArmor file rule grants write or append access."""
+    body = _strip_apparmor_comment(rule)
+    if body == "file,":
+        return True
+    if not body.endswith(","):
+        return False
+    body = body[:-1].strip()
+    raw_tokens = re.findall(r'"(?:\\.|[^"\\])*"|\S+', body)
+    tokens: list[str] = []
+    for token in raw_tokens:
+        if not token.startswith('"') and "->" in token:
+            head = token.split("->", 1)[0]
+            if head:
+                tokens.append(head)
+            break
+        tokens.append(token)
+
+    idx = 0
+    denied = False
+    while idx < len(tokens) and tokens[idx] in _APPARMOR_FILE_QUALIFIERS:
+        if tokens[idx] == "deny":
+            denied = True
+        idx += 1
+    if denied:
+        return False
+
+    rest = tokens[idx:]
+    if len(rest) != 2:
+        return False
+
+    first, second = rest
+    if _is_apparmor_path(first) and _APPARMOR_FILE_PERMS.fullmatch(second):
+        perms = second
+    elif _is_apparmor_path(second) and _APPARMOR_FILE_PERMS.fullmatch(first):
+        perms = first
+    else:
+        return False
+
+    return "w" in perms or "a" in perms
+
+
+WRITABLE_RULE_CASES = (
+    *_UNEXPECTED_WRITABLE_RULES,
+    "/usr/** mrw,",
+    "/usr/** kw,",
+    "/usr/** ra,",
+    "/usr/bin/helper rwPx,",
+    "/usr/bin/helper rwPx -> helper,",
+    "/usr/** rw, # trailing comment",
+)
+NON_WRITABLE_RULE_CASES = (
+    "/{,**} rm,",
+    "/etc/passwd r,",
+    "@{PROC}/** r,",
+    "/usr/bin/alloy ix,",
+    "/etc/passwd r, # rw in comment",
+    "network netlink raw,",
+    "capability chown,",
+    "capability dac_read_search,",
+    "deny /tmp/** w,",
 )
 
 
