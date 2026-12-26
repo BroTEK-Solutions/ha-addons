@@ -94,7 +94,10 @@ async function loadStatus() {
   if (!status.alloy_ready) messages.push("Alloy is not ready, but this recovery page remains available.");
   alloyReady = Boolean(status.alloy_ready);
   alloyHealthy = Boolean(status.alloy_healthy);
-  if (status.alloy_ready && !alloyHealthy) messages.push("Alloy has started but one or more components are unhealthy.");
+  if (alloyReady && !alloyHealthy) {
+    const detail = status.alloy_health_detail?.trim();
+    messages.push(detail ? `Alloy reports ${detail}` : "Alloy has started but one or more components are unhealthy.");
+  }
   if (status.manual_override) messages.push("The full manual configuration override is active.");
   const hostProcesses = status.host_processes || {};
   if (hostProcesses.active) {

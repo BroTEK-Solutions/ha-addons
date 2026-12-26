@@ -37,12 +37,13 @@ type saveRequest struct {
 }
 
 type statusResponse struct {
-	AlloyReady        bool `json:"alloy_ready"`
-	AlloyHealthy      bool `json:"alloy_healthy"`
-	SafeMode          bool `json:"safe_mode"`
-	ManualOverride    bool `json:"manual_override"`
-	RecoveryAvailable bool `json:"recovery_available"`
-	SettingsReadable  bool `json:"settings_readable"`
+	AlloyReady        bool   `json:"alloy_ready"`
+	AlloyHealthy      bool   `json:"alloy_healthy"`
+	AlloyHealthDetail string `json:"alloy_health_detail,omitempty"`
+	SafeMode          bool   `json:"safe_mode"`
+	ManualOverride    bool   `json:"manual_override"`
+	RecoveryAvailable bool   `json:"recovery_available"`
+	SettingsReadable  bool   `json:"settings_readable"`
 
 	// HostProcesses is always present in /api/status JSON (never omitted),
 	// returning {"variant":false,"active":false} on the standard App so callers
@@ -97,9 +98,12 @@ func newAppHandlerWithReferences(store settingsStore, validator candidateValidat
 		// itself is unreadable; configuration GET/POST still fail closed.
 		settings, err := store.Load(r.Context())
 		manualOverride, _ := settings["manual_config_enabled"].(bool)
+		ready, _ := probeAlloyEndpoint(r.Context(), alloyURL, "/-/ready", 0)
+		healthy, detail := probeAlloyEndpoint(r.Context(), alloyURL, "/-/healthy", 1024)
 		writeJSON(w, http.StatusOK, statusResponse{
-			AlloyReady:        alloyReady(r.Context(), alloyURL),
-			AlloyHealthy:      alloyHealthy(r.Context(), alloyURL),
+			AlloyReady:        ready,
+			AlloyHealthy:      healthy,
+			AlloyHealthDetail: detail,
 			SafeMode:          envBool("SAFE_MODE"),
 			ManualOverride:    manualOverride,
 			RecoveryAvailable: envBool("SAFE_MODE"),
@@ -283,27 +287,30 @@ func newAppHandlerWithReferences(store settingsStore, validator candidateValidat
 	return securityHeaders(withAPIBudget(mux, 30*time.Second)), nil
 }
 
-func alloyReady(ctx context.Context, alloyURL string) bool {
-	return alloyEndpointOK(ctx, alloyURL, "/-/ready")
-}
-
-func alloyHealthy(ctx context.Context, alloyURL string) bool {
-	return alloyEndpointOK(ctx, alloyURL, "/-/healthy")
-}
-
-func alloyEndpointOK(ctx context.Context, alloyURL, path string) bool {
+func probeAlloyEndpoint(ctx context.Context, alloyURL, path string, detailLimit int64) (bool, string) {
 	probeContext, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(probeContext, http.MethodGet, strings.TrimRight(alloyURL, "/")+path, nil)
 	if err != nil {
-		return false
+		return false, ""
 	}
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
-		return false
+		return false, ""
 	}
 	defer response.Body.Close()
-	return response.StatusCode >= 200 && response.StatusCode < 300
+	if response.StatusCode >= 200 && response.StatusCode < 300 {
+		return true, ""
+	}
+	if detailLimit > 0 {
+		body, err := io.ReadAll(io.LimitReader(response.Body, detailLimit))
+		// Alloy v1.23 reports component types, without instance labels, on this line.
+		// Do not publish unrelated errors from the health handler or proxy.
+		if err == nil && strings.HasPrefix(string(body), "unhealthy components: ") {
+			return false, string(body)
+		}
+	}
+	return false, ""
 }
 
 func envBool(key string) bool {
