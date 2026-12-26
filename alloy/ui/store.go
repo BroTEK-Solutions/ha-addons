@@ -24,6 +24,7 @@ var errSettingsTooLarge = errors.New("saved settings exceed the 2 MiB limit")
 
 type settingsStore interface {
 	Load(context.Context) (map[string]any, error)
+	LoadSnapshot(context.Context) (map[string]any, error)
 	Update(context.Context, func(map[string]any) (map[string]any, error)) error
 	Recover(context.Context) error
 }
@@ -43,10 +44,20 @@ func (s *fileStore) Load(ctx context.Context) (map[string]any, error) {
 		return nil, err
 	}
 	defer unlock()
-	return s.loadLocked(ctx)
+	return s.load(ctx, true)
 }
 
-func (s *fileStore) loadLocked(ctx context.Context) (map[string]any, error) {
+// LoadSnapshot reads a complete settings file (writers use atomic replacement)
+// and applies any migration in memory. It does not create or rewrite any files.
+func (s *fileStore) LoadSnapshot(ctx context.Context) (map[string]any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return s.load(ctx, false)
+}
+
+// The caller must hold the settings lock when persistMigration is true.
+func (s *fileStore) load(ctx context.Context, persistMigration bool) (map[string]any, error) {
 	settings, err := readSettings(s.path)
 	if err == nil {
 		version, valid := settings["schema_version"].(float64)
@@ -57,7 +68,7 @@ func (s *fileStore) loadLocked(ctx context.Context) (map[string]any, error) {
 		if err := validateStoredSettingsTypes(settings); err != nil {
 			return nil, err
 		}
-		if migrated {
+		if migrated && persistMigration {
 			if err := s.saveLocked(ctx, settings); err != nil {
 				return nil, fmt.Errorf("persist settings migration: %w", err)
 			}
@@ -85,6 +96,9 @@ func (s *fileStore) loadLocked(ctx context.Context) (map[string]any, error) {
 				settings["gcloud_rw_api_key"] = legacySecret
 			}
 		}
+	}
+	if !persistMigration {
+		return settings, nil
 	}
 	if err := s.saveLocked(ctx, settings); err != nil {
 		return nil, fmt.Errorf("persist migrated settings: %w", err)
@@ -155,7 +169,7 @@ func (s *fileStore) Update(ctx context.Context, update func(map[string]any) (map
 		return err
 	}
 	defer unlock()
-	settings, err := s.loadLocked(ctx)
+	settings, err := s.load(ctx, true)
 	if err != nil {
 		return err
 	}
