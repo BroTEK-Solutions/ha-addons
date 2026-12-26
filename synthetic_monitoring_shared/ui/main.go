@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -18,6 +19,11 @@ func envOr(key, fallback string) string {
 }
 
 func newHandler(optionsPath, metricsURL string, browser bool) http.Handler {
+	probeLabel := "Synthetic Monitoring probe"
+	if browser {
+		probeLabel = "Synthetic Monitoring browser probe"
+	}
+	statusPage := strings.ReplaceAll(page, "{{PROBE_LABEL}}", probeLabel)
 	client := &http.Client{Timeout: 5 * time.Second}
 	dialer := &net.Dialer{}
 	mux := http.NewServeMux()
@@ -38,7 +44,7 @@ func newHandler(optionsPath, metricsURL string, browser bool) http.Handler {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		_, _ = fmt.Fprint(w, page)
+		_, _ = fmt.Fprint(w, statusPage)
 	})
 	return securityHeaders(mux)
 }
