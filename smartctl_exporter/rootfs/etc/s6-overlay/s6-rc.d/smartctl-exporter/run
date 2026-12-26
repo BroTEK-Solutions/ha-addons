@@ -37,8 +37,8 @@ declare -a args=(
     "--smartctl.path=${SMARTCTL_BIN}"
     "--no-smartctl.scan"
 )
-for dev in "${DEVICES[@]}"; do
-    args+=("--smartctl.device=${dev}")
+for device_spec in "${DEVICES[@]}"; do
+    args+=("--smartctl.device=${device_spec}")
 done
 
 printf 'smartctl-exporter: starting for %d device(s): %s\n' "${#DEVICES[@]}" "${DEVICES[*]}"

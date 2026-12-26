@@ -31,10 +31,12 @@ TRANSLATIONS = ADDON / "translations" / "en.yaml"
 
 EXPECTED_OPTIONS: dict[str, object] = {
     "devices": [],
+    "device_types": [],
     "mqtt_enabled": True,
 }
 EXPECTED_SCHEMA: dict[str, object] = {
     "devices": ["device"],
+    "device_types": ["str?"],
     "mqtt_enabled": "bool",
 }
 
@@ -61,6 +63,8 @@ def validate(typ: object, value: object) -> object:
         raise AssertionError(f"not a valid schema element: {typ}")
     if typ == "bool":
         return vol.Boolean()(value)
+    if typ == "str?":
+        return vol.Schema(str)(value)
     if typ.startswith("device"):
         if not isinstance(value, str) or not value.startswith("/dev/") or len(value) <= 5:
             raise vol.Invalid("expected a /dev/ device path")
@@ -159,6 +163,8 @@ def main() -> int:
         ("devices", ["/dev/"], False),
         ("devices", ["sda"], False),
         ("devices", "/dev/nvme0", False),
+        ("device_types", ["/dev/synthetic-usb;sat,12"], True),
+        ("device_types", "/dev/synthetic-usb;sat,12", False),
         ("mqtt_enabled", True, True),
         ("mqtt_enabled", False, True),
     ):

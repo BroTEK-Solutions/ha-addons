@@ -7,6 +7,13 @@ configuration:
       `/dev/nvme0` for an NVMe drive or `/dev/sda` for a SATA drive). Leave
       empty to keep the App idle without scanning the host. Restart the App
       after changing this list.
+  device_types:
+    name: Smartctl device types
+    description: >-
+      Optional type overrides for selected storage devices. Enter one
+      `path;type` per device, for example `/dev/sda;sat`. Copy the exact path
+      from Storage devices. Devices without an override use auto-detection.
+      Restart the App after changing this list.
   mqtt_enabled:
     name: MQTT health reporting
     description: >-
