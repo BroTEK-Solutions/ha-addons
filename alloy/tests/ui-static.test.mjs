@@ -67,12 +67,12 @@ assert.doesNotMatch(html, /Step [123] of 3/, "AC3: step headings must not claim 
 
 const secretField = {
   name: "loki_password",
-  dataset: { secret: "", configured: "true" },
+  dataset: { secret: "" },
   value: "replacement-token",
   placeholder: "Configured — leave blank to keep",
   disabled: false,
 };
-const clearSecret = { checked: true };
+const clearSecret = { checked: true, disabled: true, dataset: { clearSecret: "loki_password" } };
 const formListeners = {};
 const modeListeners = {};
 const modeSelect = { value: "local", checked: false, required: true, disabled: false, addEventListener(event, listener) { modeListeners[event] = listener; } };
@@ -100,6 +100,7 @@ const form = {
       return [logLevelField, liveDebuggingField, additionalArgsField, additionalConfigField, smartMetricsField, processMetricsField, fleetUrlField, fleetUsernameField]
         .filter((field) => !field.disabled);
     }
+    if (selector === "[data-secret]:not([disabled])") return secretField.disabled ? [] : [secretField];
     if (selector === "label + .help") return labelHelpFixtures;
     return [];
   },
@@ -186,6 +187,11 @@ const processMetricsField = { name: "process_metrics", type: "checkbox", checked
 const processMetricsWrapper = { dataset: { mode: "local", hostProcesses: "" }, hidden: false, querySelectorAll() { return [processMetricsField]; } };
 const smartMetricsField = { name: "smart_metrics", type: "checkbox", checked: false, disabled: false, dataset: {} };
 const localMetricsWrapper = { dataset: { mode: "local" }, hidden: false, querySelectorAll() { return [smartMetricsField]; } };
+const localSecretSection = {
+  dataset: { mode: "local", wizardStep: "config" },
+  hidden: true,
+  querySelectorAll() { return [secretField, clearSecret]; },
+};
 const starterHostMetricsField = { dataset: { starter: "host_metrics" }, type: "checkbox", checked: true };
 const starterHomeAssistantMetricsField = { dataset: { starter: "homeassistant_metrics" }, type: "checkbox", checked: false };
 const starterAlloyMetricsField = { dataset: { starter: "alloy_metrics" }, type: "checkbox", checked: true };
@@ -333,6 +339,7 @@ globalThis.document = {
         liveDebuggingWrapper,
         additionalConfigWrapper,
         localMetricsWrapper,
+        localSecretSection,
         processMetricsWrapper,
         manualSection,
       ];
@@ -353,8 +360,14 @@ globalThis.URL = Object.assign(globalThis.URL, {
   revokeObjectURL(href) { revoked.push(href); },
 });
 let reloadCount = 0;
-globalThis.location = { hostname: "example.ui.nabu.casa", reload() { reloadCount += 1; } };
+globalThis.location = { hostname: "example.ui.nabu.casa", pathname: "/alloy/", reload() { reloadCount += 1; } };
 globalThis.window = { scrollTo() {} };
+const storedSessionValues = new Map();
+globalThis.sessionStorage = {
+  getItem(key) { return storedSessionValues.get(key) ?? null; },
+  setItem(key, value) { storedSessionValues.set(key, String(value)); },
+  removeItem(key) { storedSessionValues.delete(key); },
+};
 let statusFixture = null;
 let configGetOverride = null;
 let configPostOverride = null;
@@ -759,6 +772,41 @@ async function runNextFakeTimer() {
 }
 
 try {
+  // #517: Replacement and clearing use the same Local token control.
+  modeSelect.value = "local";
+  configFixture = {
+    options: { operation_mode: "local", loki_url: "https://logs.example/push" },
+    secrets: { loki_password: true }, mode: "local", mode_configured: true, legacy_hybrid: false, restart_required: false,
+  };
+  await bootFreshApp();
+  assert.equal(clearSecret.disabled, false, "#517: a stored Local token can be cleared");
+  clearSecret.checked = true;
+  secretField.value = "replacement-token";
+  formListeners.input({ target: secretField });
+  let postsBefore = configSaves().length;
+  formListeners.submit({ preventDefault() {} });
+  await settle();
+  assert.equal(configSaves().length, postsBefore + 1);
+  assert.equal(JSON.parse(configSaves().at(-1).body).secrets.loki_password, "replacement-token", "#517: a typed token must win over a checked clear box");
+
+  clearSecret.checked = true;
+  configFixture = { ...configFixture, secrets: { loki_password: false } };
+  postsBefore = configSaves().length;
+  formListeners.submit({ preventDefault() {} });
+  await settle();
+  assert.equal(configSaves().length, postsBefore + 1);
+  assert.equal(JSON.parse(configSaves().at(-1).body).secrets.loki_password, "", "#517: clear with no typed token must remove a stored Local token");
+  assert.equal(clearSecret.disabled, true, "#517: clear must be disabled when no token is stored");
+  wizardListeners["back:click"]();
+  wizardListeners["next:click"]();
+  assert.equal(secretField.disabled, false, "#517: Local token entry must remain available");
+  assert.equal(clearSecret.disabled, true, "#517: clear must stay disabled after returning to settings");
+  assert.doesNotMatch(html, /data-clear-secret="gcloud_rw_api_key"/, "#517: Fleet must not offer to clear its required key");
+  for (const name of ["loki_password", "prometheus_password", "tempo_password", "pyroscope_password"]) {
+    const input = html.match(new RegExp(`<input\\b[^>]*\\bname="${name}"[^>]*>`))?.[0] ?? "";
+    assert.match(input, /\bautocomplete="new-password"/, `#517: ${name} must be marked as a replacement credential`);
+  }
+
   // AC1 & AC2: Save keeps server confirmation after config reload and displays
   // a persistent "saved changes are not running yet" notice while restart_required=true.
   configGetOverride = null;
@@ -1141,7 +1189,7 @@ try {
   assert.equal(configStepHeadingFocuses, 0, "AC2: reload after Save must not call config heading focus");
   assert.equal(modeStepHeadingFocuses, 0, "AC2: reload after Save must not call mode heading focus");
 
-  // AC2 + AC3: Automatic Fleet starter transition must not move focus; Back to Fleet settings must focus config heading.
+  // #520: A normal visit opens Fleet settings. Only this page's Save & restart opens the starter once.
   configFixture = {
     options: { operation_mode: "fleet", fleet_url: "https://fleet.example", fleet_username: "123" },
     secrets: { gcloud_rw_api_key: true }, mode: "fleet", mode_configured: true, legacy_hybrid: false, restart_required: false,
@@ -1153,7 +1201,21 @@ try {
   resetHeadingFocusCounts();
   globalThis.document.activeElement = sentinelActiveElement;
   await bootFreshApp();
-  assert.equal(fleetStarterForm.hidden, false, "AC2/AC3: healthy applied Fleet config automatically opens starter step");
+  assert.equal(configHeading.hidden, false, "#520: a plain healthy Fleet load must stay on settings");
+  assert.equal(fleetStarterForm.hidden, true, "#520: a plain Fleet load must not open the starter");
+  assert.equal(wizardStarterReopen.hidden, false, "#520: a plain Fleet load must offer the starter button");
+
+  restartOutcome = "accepted";
+  saveAndRestart();
+  await settle();
+  assert.equal(await runNextFakeTimer(), true, "#520: Save & restart must probe for recovery");
+  assert.equal(reloadCount, 1, "#520: the reconnect must reload the page");
+  statusFixture = { ...statusFixture, alloy_ready: false, alloy_healthy: false };
+  await bootFreshApp();
+  assert.equal(fleetStarterForm.hidden, true, "#520: the starter must wait until Alloy is healthy");
+  statusFixture = { ...statusFixture, alloy_ready: true, alloy_healthy: true };
+  assert.equal(await runNextFakeTimer(), true, "#520: the reload must poll for health");
+  assert.equal(fleetStarterForm.hidden, false, "#520: the reload after Save & restart must open the starter once healthy");
   assert.equal(globalThis.document.activeElement, sentinelActiveElement, "AC2: automatic starter transition must not move focus");
   assert.equal(starterStepHeadingFocuses, 0, "AC2: automatic starter transition must not focus starter heading");
 
@@ -1164,6 +1226,10 @@ try {
   assert.equal(configHeading.hidden, false, "AC1/AC3: Back to Fleet settings must open config step");
   assert.equal(globalThis.document.activeElement, configStepHeading, "AC1/AC3: Back to Fleet settings must focus config step heading");
   assert.equal(configStepHeadingFocuses, 1, "AC1/AC3: Back to Fleet settings must focus config heading once");
+
+  await bootFreshApp();
+  assert.equal(configHeading.hidden, false, "#520: another reload must stay on Fleet settings");
+  assert.equal(fleetStarterForm.hidden, true, "#520: the restart must not open the starter more than once");
 
   // AC3: legacy-hybrid choosing a mode and clicking Continue focuses config step heading.
   configFixture = {
@@ -1206,6 +1272,21 @@ try {
   assert.equal(globalThis.document.activeElement, configStepHeading, "AC3 (manual): Continue leaving manual override must focus config step heading");
   assert.equal(configStepHeadingFocuses, 1, "AC3 (manual): config step heading must be focused once");
 
+  // #518: Unticking the override itself must also leave a manual-only configuration.
+  await bootFreshApp();
+  assert.equal(manualToggle.checked, true, "#518: load a manual-only configuration before exiting it");
+  manualToggle.checked = false;
+  manualListeners.change();
+  assert.equal(modeStep.hidden, false, "#518: turning off a manual-only override must show mode selection");
+  assert.equal(configHeading.hidden, true, "#518: don't leave a blank settings step after disabling the override");
+  assert.equal(modeSelect.disabled, false, "#518: the mode choices must be usable after disabling the override");
+  assert.equal(globalThis.document.activeElement, modeStepHeading, "#518: moving to mode selection must focus its heading");
+
+  const manualNotice = html.match(/id="manual-config-panel"[^>]*>\s*<aside>([^]*?)<\/aside>/)?.[1] ?? "";
+  for (const name of ["LOKI_PASSWORD", "PROMETHEUS_PASSWORD", "TEMPO_PASSWORD", "PYROSCOPE_PASSWORD", "GCLOUD_RW_API_KEY"]) {
+    assert.match(manualNotice, new RegExp(`\\b${name}\\b`), `#518: the manual override notice must name ${name}`);
+  }
+
   // AC1: Step headings in HTML must have tabindex="-1" so programmatic focus works.
   assert.match(html, /data-wizard-step="mode"[\s\S]*?<h2\b[^>]*\btabindex="-1"/, "AC1: mode step heading must have tabindex=-1");
   assert.match(html, /data-wizard-step="config"[\s\S]*?<h2\b[^>]*\btabindex="-1"/, "AC1: config step heading must have tabindex=-1");
@@ -1226,7 +1307,9 @@ try {
     recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false },
   };
   await bootFreshApp();
-  assert.equal(fleetStarterForm.hidden, false, "AC1: Fleet starter opens when applied, ready, and healthy");
+  assert.equal(wizardStarterReopen.hidden, false, "AC1: Fleet starter is available when applied, ready, and healthy");
+  wizardListeners["starterReopen:click"]();
+  assert.equal(fleetStarterForm.hidden, false, "AC1: Fleet starter opens from settings");
 
   const refCountBefore = requests.filter(({ url, method }) => url === "api/fleet-reference" && method === "POST").length;
   generateFleetReference();

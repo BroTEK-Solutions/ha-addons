@@ -37,7 +37,9 @@ let healthPollTimer = null;
 let lastStatusMessages = [];
 let wizardStep = "mode";
 let wizardInitialized = false;
-let starterDismissed = false;
+// The two App variants can share an ingress origin, but have different paths.
+const fleetStarterRestartKey = `open-fleet-starter:${location.pathname}`;
+let openStarterAfterRestart = false;
 // Host process visibility as reported by api/status. Only the host-processes
 // variant App with protection mode off has it; until it is known, the process
 // metrics control stays hidden and is never submitted.
@@ -142,7 +144,10 @@ function updateFleetStarterVisibility() {
   const available = fleetStarterAvailable();
   if (wizardStarterReopen) wizardStarterReopen.hidden = !(available && !configDirty);
   if (!wizardInitialized) return;
-  if (available && !configDirty && wizardStep === "config" && !starterDismissed) showWizardStep("starter");
+  if (available && !configDirty && wizardStep === "config" && openStarterAfterRestart) {
+    openStarterAfterRestart = false;
+    showWizardStep("starter");
+  }
   if (!available && wizardStep === "starter") showWizardStep("config");
 }
 
@@ -200,7 +205,10 @@ function refreshWizardVisibility() {
       }
     }
     section.hidden = !active;
-    section.querySelectorAll("input,select,textarea").forEach((field) => { field.disabled = !active; });
+    section.querySelectorAll("input,select,textarea").forEach((field) => {
+      const emptySecretClear = field.dataset?.clearSecret !== undefined && field.dataset.configured !== "true";
+      field.disabled = !active || emptySecretClear;
+    });
   });
 }
 
@@ -253,9 +261,11 @@ async function loadConfig({ quiet = false } = {}) {
     const configured = Boolean(data.secrets[field.name]);
     field.value = "";
     const clear = form.querySelector(`[data-clear-secret="${field.name}"]`);
-    if (clear) clear.checked = false;
+    if (clear) {
+      clear.checked = false;
+      clear.dataset.configured = String(configured);
+    }
     field.placeholder = configured ? "Configured — leave blank to keep" : "Not configured";
-    field.dataset.configured = String(configured);
   });
   setMode(modeSelect.value);
   setManualOverride(manualToggle.checked);
@@ -264,10 +274,10 @@ async function loadConfig({ quiet = false } = {}) {
   fleetConfigApplied = Boolean(data.mode_configured) && data.mode === "fleet" && !data.legacy_hybrid && configApplied && !manualToggle.checked;
   renderRuntimeStatus();
   wizardInitialized = true;
-  starterDismissed = false;
+  configDirty = false;
+  if (!fleetConfigApplied) openStarterAfterRestart = false;
   showWizardStep(manualToggle.checked || (data.mode_configured && !data.legacy_hybrid) ? "config" : "mode");
   updateFleetStarterVisibility();
-  configDirty = false;
   if (!quiet) setNotice("");
 }
 
@@ -281,8 +291,8 @@ function serialize() {
   });
   form.querySelectorAll("[data-secret]:not([disabled])").forEach((field) => {
     const clear = form.querySelector(`[data-clear-secret="${field.name}"]`);
-    if (clear?.checked) secrets[field.name] = "";
-    else if (field.value) secrets[field.name] = field.value;
+    if (field.value) secrets[field.name] = field.value;
+    else if (clear?.checked && !clear.disabled) secrets[field.name] = "";
   });
   if (!manualToggle.checked && modeSelect.value) options.operation_mode = modeSelect.value;
   options.manual_config_enabled = manualToggle.checked;
@@ -323,7 +333,7 @@ function setButtonsDisabled(disabled) {
   }
 }
 
-function reconnectWhileRestarting(observedOutage = false) {
+function reconnectWhileRestarting(observedOutage, openFleetStarter) {
   restarting = true;
   if (healthPollTimer) {
     clearTimeout(healthPollTimer);
@@ -367,6 +377,13 @@ function reconnectWhileRestarting(observedOutage = false) {
           outageSeen = true;
         } else if (data.restart_required === false || outageSeen) {
           restarting = false;
+          if (openFleetStarter) {
+            try {
+              sessionStorage.setItem(fleetStarterRestartKey, "1");
+            } catch {
+              // The starter is still reachable from settings if storage is unavailable.
+            }
+          }
           location.reload();
           return;
         }
@@ -389,9 +406,11 @@ async function save(restart) {
   setButtonsDisabled(true);
   let keepButtonsDisabled = false;
   try {
+    const payload = serialize();
+    const openFleetStarter = payload.options.operation_mode === "fleet" && !payload.options.manual_config_enabled;
     const response = await fetch("api/config", {
       method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(serialize()),
+      body: JSON.stringify(payload),
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.message || "Could not save configuration");
@@ -418,7 +437,7 @@ async function save(restart) {
         if (!restartResponse.ok) observedOutage = true;
       }
       keepButtonsDisabled = true;
-      return reconnectWhileRestarting(observedOutage);
+      return reconnectWhileRestarting(observedOutage, openFleetStarter);
     } else {
       await loadConfig({ quiet: true });
       setNotice(data.message, "success");
@@ -497,33 +516,38 @@ wizardModeNext.addEventListener("click", () => {
     manualToggle.checked = false;
     setManualOverride(false);
   }
-  starterDismissed = true;
   setNotice("");
   showWizardStep("config");
   focusWizardStepHeading("config");
 });
 wizardModeBack.addEventListener("click", () => {
+  openStarterAfterRestart = false;
   showWizardStep("mode");
   focusWizardStepHeading("mode");
 });
 wizardStarterBack.addEventListener("click", () => {
-  starterDismissed = true;
   showWizardStep("config");
   focusWizardStepHeading("config");
 });
 wizardStarterReopen?.addEventListener("click", () => {
   if (!fleetStarterAvailable() || configDirty) return;
-  starterDismissed = false;
   showWizardStep("starter");
   focusWizardStepHeading("starter");
 });
-manualToggle.addEventListener("change", () => setManualOverride(manualToggle.checked));
+manualToggle.addEventListener("change", () => {
+  setManualOverride(manualToggle.checked);
+  if (!manualToggle.checked && !modeSelect.value) {
+    showWizardStep("mode");
+    focusWizardStepHeading("mode");
+  }
+});
 // A settings edit makes an already generated manifest stale, so it is withdrawn.
 // Editing the manifest itself is transient and must not discard that work.
 function noteFormEdit(event) {
   if (event?.target?.dataset?.transient !== undefined) return;
   fleetReference.hidden = true;
   if (event?.target?.dataset?.starter !== undefined) return;
+  openStarterAfterRestart = false;
   configDirty = true;
   updateFleetStarterVisibility();
 }
@@ -560,6 +584,13 @@ function linkFormHelpDescriptions() {
   });
 }
 
+try {
+  const requested = sessionStorage.getItem(fleetStarterRestartKey) === "1";
+  sessionStorage.removeItem(fleetStarterRestartKey);
+  openStarterAfterRestart = requested;
+} catch {
+  // A plain settings visit does not require browser storage.
+}
 linkFormHelpDescriptions();
 loadConfig().catch((error) => setNotice(error.message, "error"));
 loadStatus().catch(() => scheduleFleetHealthPoll());
