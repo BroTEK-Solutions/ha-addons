@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import re
 import struct
 import sys
@@ -10,6 +11,13 @@ from pathlib import Path
 from typing import NoReturn
 
 APP_DIR = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location(
+    "apparmor_rules", APP_DIR.parent / "tests/apparmor_rules.py"
+)
+assert spec is not None and spec.loader is not None
+rule_checks = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rule_checks)
+
 DOCKERFILE = APP_DIR / "Dockerfile"
 APPARMOR = APP_DIR / "apparmor.txt"
 ICON = APP_DIR / "icon.png"
@@ -158,11 +166,7 @@ def main() -> None:
     if "file," in outer_rules:
         fail("outer AppArmor profile must not grant unrestricted file access")
     require(outer_profile, "/{,**} rm,", "outer AppArmor reads and memory maps must remain broad")
-    writable_rules = set()
-    for rule in outer_rules:
-        permissions = re.search(r"\s+([a-z]+),$", rule)
-        if rule.startswith(("/", "@")) and permissions and "w" in permissions.group(1):
-            writable_rules.add(rule)
+    writable_rules = {rule for rule in outer_rules if rule_checks.is_writable_file_rule(rule)}
     if writable_rules != {
         "/etc/services.d/** rwix,",
         "/etc/cont-init.d/** rwix,",
