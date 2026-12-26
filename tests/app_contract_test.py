@@ -26,6 +26,7 @@ import yaml
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 APPS = (
     "alloy",
+    "alloy_host",
     "grafana_pdc",
     "grafana_sm",
     "grafana_sm_browser",
