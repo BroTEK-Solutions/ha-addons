@@ -9,6 +9,7 @@ networking, and it never scans the host for unconfigured disks.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `devices` | `[]` | Storage device paths selected through Home Assistant's device picker. |
+| `device_types` | `[]` | Optional `path;type` overrides for devices that need a specific `smartctl` type. |
 | `mqtt_enabled` | `true` | Publishes App health entities through Home Assistant's MQTT broker. |
 
 ```yaml
@@ -44,14 +45,31 @@ App to map into its container and rejects paths that do not exist when you save.
   commands use the separate controller character device (`/dev/nvme0`, subsystem `nvme`). The
   picker therefore offers `/dev/nvme0`, letting `smartctl` read drive health without exposing the
   OS partitions.
-- **USB-to-SATA and USB-to-NVMe bridges**: USB enclosures vary widely. Bridges that implement
-  standard SAT (SCSI/ATA Translation) work when you pick the drive's `/dev/sdX` node. Bridges that
-  block pass-through or require vendor-specific `--device` overrides cannot be queried through
-  standard auto-detection; if `smartctl` logs an unsupported USB bridge error in the App log, the
-  enclosure does not expose S.M.A.R.T. over standard pass-through.
+- **USB-to-SATA and USB-to-NVMe bridges**: If auto-detection fails, try the type specified for your
+  bridge. An override cannot make an enclosure that blocks S.M.A.R.T. pass-through expose it.
 
-The App always starts the exporter with `--no-smartctl.scan` and one `--smartctl.device=<path>`
-argument per configured entry. It never scans for drives you did not pick.
+### Override detection for a device
+
+Keep the device in `devices` and use its exact path in one `device_types` entry. For example, to
+use 12-byte SAT commands for a USB-to-SATA bridge:
+
+```yaml
+devices:
+  - /dev/sda
+device_types:
+  - /dev/sda;sat,12
+```
+
+Save and restart the App. Devices without an override still use auto-detection. An override does
+not select or expose a new device, and the exporter still never scans for drives you did not pick.
+Startup rejects unsupported types, paths not selected in `devices`, and repeated overrides for the
+same path.
+
+Supported types are `auto`, `ata`, `scsi`, `nvme` (optional hex namespace), `sat` (optional `,auto`
+and `,12` or `,16`), `usbasm1352r,0`, `usbasm1352r,1`, `usbcypress`, `usbjmicron` (optional `,p`,
+`,x` and port `,0` or `,1`), `usbprolific`, `usbsunplus`, `sntasmedia`, `sntjmicron` (optional hex
+namespace), and `sntrealtek`. The `snt` types also accept the `/sat` fallback suffix. Use these
+options only as documented for your bridge.
 
 ## Security and capabilities
 

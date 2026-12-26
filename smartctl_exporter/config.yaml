@@ -20,8 +20,11 @@ ports:
   9633/tcp: null
 options:
   devices: []
+  device_types: []
   mqtt_enabled: true
 schema:
   devices:
     - device
+  device_types:
+    - str?
   mqtt_enabled: bool

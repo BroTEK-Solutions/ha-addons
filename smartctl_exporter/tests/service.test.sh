@@ -128,7 +128,8 @@ cleanup; tmp=""
 echo "== active mode passes explicit devices, disables scan, deduplicates and strips tokens =="
 setup_case
 printf '{"devices":["/dev/nvme0","/dev/sda","/dev/nvme0"],"mqtt_enabled":true}\n' >"${tmp}/options.json"
-OPTIONS_FILE="${tmp}/options.json" STATE_DIR="${tmp}/state" bash "${INIT}"
+OPTIONS_FILE="${tmp}/options.json" STATE_DIR="${tmp}/state" \
+    REPORTER_RESTART_BACKOFF_MARKER="${tmp}/reporter-restart-backoff" bash "${INIT}"
 run_exporter "${tmp}/options.json"
 TESTS=$((TESTS + 1))
 if [[ "${RUN_RC}" -ne 0 ]]; then
@@ -150,6 +151,44 @@ else
     pass "active mode passes --no-smartctl.scan, deduplicated --smartctl.device flags and strips tokens"
 fi
 cleanup; tmp=""
+
+echo "== a type override changes only the flag for its selected device =="
+setup_case
+printf '%s\n' '{"devices":["/dev/synthetic-plain","/dev/synthetic-usb","/dev/synthetic-usb"],"device_types":["/dev/synthetic-usb;sat,12"]}' >"${tmp}/options.json"
+run_exporter "${tmp}/options.json"
+TESTS=$((TESTS + 1))
+if [[ "${RUN_RC}" -ne 0 ]]; then
+    fail "type override exited ${RUN_RC}: ${RUN_OUT}"
+elif ! grep -F '<--smartctl.device=' "${tmp}/argv" | diff -u <(printf '%s\n' \
+    '<--smartctl.device=/dev/synthetic-plain>' '<--smartctl.device=/dev/synthetic-usb;sat,12>') -; then
+    fail "expected one typed flag and one plain flag in device order"
+else
+    pass "only the selected device receives its type override"
+fi
+cleanup; tmp=""
+
+echo "== invalid type overrides fail before the exporter starts =="
+for bad_case in \
+    'invalid smartctl type|["/dev/synthetic-usb;unknown-type"]' \
+    'invalid smartctl type|["/dev/synthetic-usb;sat;ata"]' \
+    'not selected in "devices"|["/dev/synthetic-other;sat"]' \
+    'duplicate "device_types" entry|["/dev/synthetic-usb;sat","/dev/synthetic-usb;sat,12"]'; do
+    message="${bad_case%%|*}"
+    setup_case
+    printf '{"devices":["/dev/synthetic-usb"],"device_types":%s}\n' "${bad_case#*|}" >"${tmp}/options.json"
+    init_out="$(OPTIONS_FILE="${tmp}/options.json" STATE_DIR="${tmp}/state" \
+        REPORTER_RESTART_BACKOFF_MARKER="${tmp}/backoff" bash "${INIT}" 2>&1)"
+    INIT_RC=$?
+    run_exporter "${tmp}/options.json"
+    TESTS=$((TESTS + 1))
+    if [[ "${INIT_RC}" -eq 0 || "${RUN_RC}" -eq 0 || -e "${tmp}/argv" || -e "${tmp}/state/mode" ]] \
+        || ! grep -qF "${message}" <<<"${init_out}" || ! grep -qF "${message}" <<<"${RUN_OUT}"; then
+        fail "expected ${message}: init rc=${INIT_RC} (${init_out}), run rc=${RUN_RC} (${RUN_OUT})"
+    else
+        pass "init and exporter refuse override: ${message}"
+    fi
+    cleanup; tmp=""
+done
 
 echo "== invalid device configurations are rejected loudly =="
 for bad_case in \
@@ -263,6 +302,7 @@ echo "== reporter service preserves mqtt_enabled and Supervisor token =="
 setup_case
 printf '{"devices":[],"mqtt_enabled":false}\n' >"${tmp}/options.json"
 OPTIONS_FILE="${tmp}/options.json" REPORTER_BIN="${tmp}/bin/reporter" \
+    RESTART_BACKOFF_MARKER="${tmp}/reporter-restart-backoff" \
     SUPERVISOR_TOKEN="SUPERVISOR_SENTINEL" TEST_ENV="${tmp}/env" bash "${REPORTER_RUN}"
 TESTS=$((TESTS + 1))
 if ! contains "${tmp}/env" 'REPORTER_APP=smartctl_exporter' \
@@ -277,7 +317,7 @@ cleanup; tmp=""
 setup_case
 printf '{"devices":[]}\n' >"${tmp}/options.json"
 OPTIONS_FILE="${tmp}/options.json" REPORTER_BIN="${tmp}/bin/reporter" \
-    TEST_ENV="${tmp}/env" bash "${REPORTER_RUN}"
+    RESTART_BACKOFF_MARKER="${tmp}/reporter-restart-backoff" TEST_ENV="${tmp}/env" bash "${REPORTER_RUN}"
 TESTS=$((TESTS + 1))
 if ! contains "${tmp}/env" 'REPORTER_MQTT_ENABLED=true'; then
     fail "reporter did not default absent mqtt_enabled to true"

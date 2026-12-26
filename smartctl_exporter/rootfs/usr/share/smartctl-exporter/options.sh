@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # Shared option parsing and runtime mode helpers for smartctl_exporter services.
 
-# Populate the caller's DEVICES array from an options JSON file, validating
-# every entry and deduplicating while preserving configured order.
+# Populate the caller's DEVICES array with exporter device specs (path or
+# path;type), deduplicating paths while preserving their configured order.
 read_configured_devices() {
     local options_file="$1"
     DEVICES=()
@@ -11,31 +11,71 @@ read_configured_devices() {
         return 0
     fi
 
-    if ! jq -e 'type == "object" and ((.devices // []) | (type == "array" and all(.[]; type == "string")))' \
-        "${options_file}" >/dev/null; then
-        printf 'smartctl-exporter: options file %s must be a JSON object with a string list in "devices".\n' \
-            "${options_file}" >&2
+    # Keep strings JSON-escaped so embedded newlines and NULs cannot split
+    # records or be lost before the checks below. Valid paths/types need no escapes.
+    local records
+    if ! records="$(jq -rs '
+        def string_list: type == "array" and all(.[]; type == "string");
+        if length != 1 or (.[0] | type) != "object" then
+            error("options must be a JSON object")
+        else .[0] | (.devices // []) as $devices |
+            if ($devices | string_list | not) then
+                error("\"devices\" must be a list of strings")
+            elif has("device_types") and (.device_types | string_list | not) then
+                error("\"device_types\" must be a list of <path>;<type> strings")
+            else
+                ($devices[] | "device " + @json),
+                ((.device_types // [])[] | "type " + @json)
+            end
+        end
+    ' "${options_file}")"; then
+        printf 'smartctl-exporter: invalid options file %q.\n' "${options_file}" >&2
         return 1
     fi
 
-    local dev existing duplicate
-    while IFS= read -r dev; do
-        if [[ ! "${dev}" =~ ^/dev/[A-Za-z0-9/_.:+@-]+$ ]] || [[ "/${dev}/" == */../* ]]; then
-            printf 'smartctl-exporter: invalid device path %q in "devices" option; expected a path under /dev/.\n' \
-                "${dev}" >&2
+    # Limit overrides to disk and USB bridge types, not arbitrary smartctl arguments.
+    local nsid='(,0x[0-9a-fA-F]{1,8})?'
+    local disk="auto|ata|scsi|nvme${nsid}|sat(,auto)?(,(12|16))?"
+    local usb='usbasm1352r,[01]|usbcypress|usbjmicron(,p)?(,x)?(,[01])?|usbprolific|usbsunplus'
+    local snt="(snt(asmedia|realtek)|sntjmicron${nsid})(/sat)?"
+    local kind quoted entry dev device_type existing index
+    while IFS=' ' read -r kind quoted; do
+        [[ -n "${kind}" ]] || continue
+        entry="${quoted#\"}"
+        entry="${entry%\"}"
+        if [[ "${kind}" == device ]]; then
+            if [[ ! "${entry}" =~ ^/dev/[A-Za-z0-9/_.:+@-]+$ ]] || [[ "/${entry}/" == */../* ]]; then
+                printf 'smartctl-exporter: invalid device path %q in "devices" option; expected a path under /dev/.\n' \
+                    "${entry}" >&2
+                return 1
+            fi
+            for existing in "${DEVICES[@]}"; do
+                [[ "${existing}" == "${entry}" ]] && continue 2
+            done
+            DEVICES+=("${entry}")
+            continue
+        fi
+
+        dev="${entry%%;*}"
+        device_type="${entry#*;}"
+        if [[ "${entry}" != *';'* || ! "${device_type}" =~ ^(${disk}|${usb}|${snt})$ ]]; then
+            printf 'smartctl-exporter: invalid smartctl type in "device_types" entry %q; use <path>;<supported smartctl type>.\n' \
+                "${entry}" >&2
             return 1
         fi
-        duplicate=false
-        for existing in "${DEVICES[@]}"; do
-            if [[ "${existing}" == "${dev}" ]]; then
-                duplicate=true
-                break
+        for index in "${!DEVICES[@]}"; do
+            existing="${DEVICES[index]}"
+            [[ "${existing%%;*}" == "${dev}" ]] || continue
+            if [[ "${existing}" != "${dev}" ]]; then
+                printf 'smartctl-exporter: duplicate "device_types" entry for %q.\n' "${dev}" >&2
+                return 1
             fi
+            DEVICES[index]="${entry}"
+            continue 2
         done
-        if [[ "${duplicate}" == false ]]; then
-            DEVICES+=("${dev}")
-        fi
-    done < <(jq -r '(.devices // [])[]' "${options_file}")
+        printf 'smartctl-exporter: "device_types" path %q is not selected in "devices".\n' "${dev}" >&2
+        return 1
+    done <<<"${records}"
 }
 
 write_exporter_mode() {
