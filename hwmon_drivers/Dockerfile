@@ -22,13 +22,21 @@ COPY builder/ /src/
 COPY kernels.json /src/kernels.json
 RUN /src/build-modules.sh /src/kernels.json /src/drivers.txt /out
 
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS reporter-builder
+
+ARG TARGETARCH
+WORKDIR /src
+COPY reporter/ ./
+RUN CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" go build -trimpath -ldflags="-s -w -buildid=" -o /out/ha-reporter .
+
 FROM ghcr.io/home-assistant/base:3.24@sha256:5021aac8a4b7f2a1397e23a9749dfe9f736463ffa471df6b200216c68d530fe6
 
 COPY --from=module-builder /out /usr/lib/hwmon-drivers
+COPY --from=reporter-builder /out/ha-reporter /usr/bin/ha-reporter
 COPY rootfs /
 
 HEALTHCHECK --start-period=60s --interval=60s --timeout=5s --retries=3 \
-    CMD test -s /run/hwmon-drivers/status || exit 1
+    CMD ["/bin/sh", "-c", "test -s /run/hwmon-drivers/status || exit 1"]
 
 LABEL \
     org.opencontainers.image.title="Home Assistant App: Hardware Sensor Drivers" \

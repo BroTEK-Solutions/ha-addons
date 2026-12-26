@@ -1,2 +1,7 @@
 ---
-configuration: {}
+configuration:
+  mqtt_enabled:
+    name: MQTT health reporting
+    description: >-
+      Publishes the driver problem sensor through Home Assistant's MQTT broker.
+      Turn off and restart the App to remove the sensor when the broker is reachable.
