@@ -11,7 +11,7 @@ on:
         required: true
         type: boolean
 
-permissions: {}
+# Build and manifest inherit the image mode's permissions from the caller.
 
 jobs:
   prepare:
@@ -81,10 +81,6 @@ jobs:
     needs: prepare
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    permissions:
-      contents: read
-      id-token: write # Required for keyless Cosign signatures.
-      packages: write # Required to push per-architecture images to GHCR.
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.build_matrix) }}
@@ -94,7 +90,29 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Build image
+        if: ${{ !inputs.publish }}
+        uses: home-assistant/builder/actions/build-image@4de35182ce1e329181bffcbcc84d33db5e2c7e10 # 2026.06.0
+        with:
+          arch: ${{ matrix.arch }}
+          cache-gha-scope: ${{ inputs.app }}
+          container-registry-password: ""
+          context: "./${{ inputs.app }}"
+          cosign: "false"
+          image: ${{ matrix.image }}
+          image-tags: |
+            ${{ needs.prepare.outputs.version }}
+            latest
+          labels: &app-labels |
+            io.hass.type=app
+            io.hass.name=${{ needs.prepare.outputs.name }}
+            io.hass.description=${{ needs.prepare.outputs.description }}
+            ${{ needs.prepare.outputs.url && format('io.hass.url={0}', needs.prepare.outputs.url) || '' }}
+          push: "false"
+          version: ${{ needs.prepare.outputs.version }}
+
       - name: Build and publish image
+        if: inputs.publish
         uses: home-assistant/builder/actions/build-image@4de35182ce1e329181bffcbcc84d33db5e2c7e10 # 2026.06.0
         with:
           arch: ${{ matrix.arch }}
@@ -106,11 +124,7 @@ jobs:
           image-tags: |
             ${{ needs.prepare.outputs.version }}
             latest
-          labels: |
-            io.hass.type=app
-            io.hass.name=${{ needs.prepare.outputs.name }}
-            io.hass.description=${{ needs.prepare.outputs.description }}
-            ${{ needs.prepare.outputs.url && format('io.hass.url={0}', needs.prepare.outputs.url) || '' }}
+          labels: *app-labels
           push: ${{ inputs.publish }}
           version: ${{ needs.prepare.outputs.version }}
 
@@ -120,9 +134,6 @@ jobs:
     if: inputs.publish
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      id-token: write # Required to sign the manifest with keyless Cosign.
-      packages: write # Required to publish the generic manifest to GHCR.
     steps:
       - name: Publish and sign multi-arch manifest
         uses: home-assistant/builder/actions/publish-multi-arch-manifest@4de35182ce1e329181bffcbcc84d33db5e2c7e10 # 2026.06.0

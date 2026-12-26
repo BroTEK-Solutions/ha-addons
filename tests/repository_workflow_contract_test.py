@@ -169,6 +169,68 @@ def check_app_lint_results(steps: list[dict]) -> None:
                 fail(f"App lint aggregation hid {app}'s {outcome} result")
 
 
+def check_image_calls(jobs: dict, reusable: dict) -> None:
+    calls = {
+        name
+        for name, job in jobs.items()
+        if job.get("uses") == "./.github/workflows/build-app.yaml"
+    }
+    for name, flag, apps, publish in (
+        ("build-app", "build_required", "build_apps", False),
+        ("publish-app", "published", "publish_apps", True),
+    ):
+        job = jobs[name]
+        permissions = {"contents": "read"}
+        if publish:
+            permissions.update({"packages": "write", "id-token": "write"})
+        if job.get("permissions") != permissions:
+            fail(f"{name} must use the permissions for its image mode")
+        for output in (flag, apps):
+            if jobs["init"]["outputs"].get(output) != "${{ steps.filter.outputs." + output + " }}":
+                fail(f"{name} must receive {output} from the App selector")
+        if (
+            job.get("with") != {"app": "${{ matrix.app }}", "publish": publish}
+            or job.get("if") != f"needs.init.outputs.{flag} == 'true'"
+            or job["strategy"]["matrix"]
+            != {"app": "${{ fromJSON(needs.init.outputs." + apps + ") }}"}
+        ):
+            fail(f"{name} must process its selected Apps in the corresponding mode")
+    if calls != {"build-app", "publish-app"}:
+        fail("each image mode needs its own caller")
+    if reusable["jobs"]["prepare"].get("permissions") != {"contents": "read"}:
+        fail("App preparation must use contents read access")
+    if "permissions" in reusable or any(
+        "permissions" in reusable["jobs"][name] for name in ("build", "manifest")
+    ):
+        fail("image and manifest jobs must inherit the caller's permissions")
+    images = [
+        step
+        for step in reusable["jobs"]["build"]["steps"]
+        if "/build-image@" in step.get("uses", "")
+    ]
+    if len(images) != 2 or {step.get("if") for step in images} != {
+        "${{ !inputs.publish }}",
+        "inputs.publish",
+    }:
+        fail("the image steps must run in mutually exclusive modes")
+    for step in images:
+        publish = step["if"] == "inputs.publish"
+        image = step["with"]
+        if (
+            image.get("push") != ("${{ inputs.publish }}" if publish else "false")
+            or image.get("cosign") != ("true" if publish else "false")
+            or image.get("container-registry-password")
+            != ("${{ secrets.GITHUB_TOKEN }}" if publish else "")
+        ):
+            fail("the image action must use the selected publication mode")
+    manifest = reusable["jobs"]["manifest"]
+    if (
+        manifest.get("if") != "inputs.publish"
+        or manifest["steps"][0]["with"].get("cosign") != "true"
+    ):
+        fail("manifest signing must run for published Apps")
+
+
 def check_required_job_outcomes(jobs: dict, prerequisites: set[str]) -> None:
     """Exercise the shipped required-check decision against real job-result shapes."""
     gate = jobs["ci-success"]
@@ -191,7 +253,8 @@ def check_required_job_outcomes(jobs: dict, prerequisites: set[str]) -> None:
     successful: dict[str, dict[str, str | dict[str, str]]] = {
         name: {"result": "success"} for name in prerequisites
     }
-    successful["init"]["outputs"] = {"changed": "true", "published": "false"}
+    successful["init"]["outputs"] = {"build_required": "true", "published": "false"}
+    successful["publish-app"]["result"] = "skipped"
     pull_request_only = {"privacy-sweep", "backlog-freeze"}
     # Each case is (needs, event name, expected success).
     cases = [(successful, "pull_request", True), (successful, "push", True)]
@@ -204,12 +267,15 @@ def check_required_job_outcomes(jobs: dict, prerequisites: set[str]) -> None:
     ) -> dict:
         case = json.loads(json.dumps(successful))
         case[job]["result"] = result
-        case["init"]["outputs"]["changed"] = changed
+        case["init"]["outputs"]["build_required"] = changed
         case["init"]["outputs"]["published"] = published
         return case
 
     cases.append((changed_case("build-app", "skipped", "false"), "push", True))
-    cases.append((changed_case("build-app", "success", "true", "true"), "push", True))
+    cases.append((changed_case("publish-app", "success", "true", "true"), "push", True))
+    publish_only = changed_case("publish-app", "success", "false", "true")
+    publish_only["build-app"]["result"] = "skipped"
+    cases.append((publish_only, "push", True))
     for job in prerequisites:
         for result in ("skipped", "failure", "cancelled"):
             for event in ("pull_request", "push"):
@@ -217,7 +283,8 @@ def check_required_job_outcomes(jobs: dict, prerequisites: set[str]) -> None:
                 allowed = (
                     job in pull_request_only and result == "skipped" and event != "pull_request"
                 )
-                cases.append((changed_case(job, result), event, allowed))
+                published = "true" if job == "publish-app" else "false"
+                cases.append((changed_case(job, result, published=published), event, allowed))
     for changed in ("", "unknown"):
         cases.append((changed_case("build-app", "success", changed), "push", False))
         cases.append((changed_case("build-app", "skipped", changed), "push", False))
@@ -310,6 +377,7 @@ def check_queued_publication_selection(caller: dict) -> None:
             repository.write(name, (ROOT / name).read_text())
         repository.write(".gitignore", "/.venv/\n")
         repository.write("example/config.yaml", 'version: "1.0.0"\n')
+        repository.write("other/config.yaml", 'version: "1.0.0"\n')
         base = repository.commit("initial")
         selector = next(
             step for step in caller["jobs"]["init"]["steps"] if step.get("id") == "filter"
@@ -317,11 +385,12 @@ def check_queued_publication_selection(caller: dict) -> None:
         # A running version push, a queued tracker push, another queued version
         # push, and another tracker push. Default single-pending concurrency
         # would discard work; check_publication_concurrency forbids that policy.
-        for name, content, publish in (
-            ("example/config.yaml", 'version: "1.0.1"\n', True),
-            ("tracker", "first update\n", False),
-            ("example/config.yaml", 'version: "1.0.2"\n', True),
-            ("tracker", "second update\n", False),
+        for name, content, event, builds, publications in (
+            ("example/config.yaml", 'version: "1.0.1"\n', "push", [], ["example"]),
+            ("tracker", "first update\n", "push", [], []),
+            ("example/config.yaml", 'version: "1.0.2"\n', "push", ["other"], ["example"]),
+            ("tracker", "second update\n", "push", [], []),
+            ("example/config.yaml", 'version: "1.0.3"\n', "pull_request", ["example", "other"], []),
         ):
             repository.write(name, content)
             head = repository.commit("fixture update")
@@ -329,9 +398,9 @@ def check_queued_publication_selection(caller: dict) -> None:
             output.write_text("")
             environment = {
                 **os.environ,
-                "APPS": "example",
-                "CHANGED_FILES": name,
-                "EVENT_NAME": "push",
+                "APPS": "example other",
+                "CHANGED_FILES": name + (" other/config.yaml" if builds else ""),
+                "EVENT_NAME": event,
                 "TRIGGER_REF": "refs/heads/main",
                 "BASE_SHA": base,
                 "HEAD_SHA": head,
@@ -350,16 +419,13 @@ def check_queued_publication_selection(caller: dict) -> None:
             if result.returncode:
                 fail(f"queued App selection failed: {result.stderr}")
             values = dict(line.split("=", 1) for line in output.read_text().splitlines())
-            if publish:
-                if (
-                    values.get("changed") != "true"
-                    or values.get("published") != "true"
-                    or json.loads(values.get("changed_apps", "[]"))
-                    != [{"app": "example", "publish": True}]
-                ):
-                    fail("a queued version-changing push lost its required image publication")
-            elif values.get("changed") != "false" or values.get("published") != "false":
-                fail("a following tracker push must not independently republish a stable version")
+            if (
+                values.get("build_required") != str(bool(builds)).lower()
+                or values.get("published") != str(bool(publications)).lower()
+                or json.loads(values["build_apps"]) != builds
+                or json.loads(values["publish_apps"]) != publications
+            ):
+                fail(f"unexpected image selection for {event} {name}: {values}")
             base = head
     finally:
         repository.close()
@@ -382,6 +448,7 @@ def main() -> None:
     justfile = justfile_path.read_text()
     caller_config = yaml.safe_load(caller)
     jobs = caller_config["jobs"]
+    check_image_calls(jobs, yaml.safe_load(reusable))
     check_publication_concurrency(caller_config)
     check_queued_publication_selection(caller_config)
     check_app_lint_results(jobs["quality"]["steps"])
@@ -832,7 +899,10 @@ def main() -> None:
                 "Alloy initialization tests must derive the pinned HA base from the App Dockerfile"
             )
     complete_test_gate = {"init", *test_lanes}
-    if set(jobs["build-app"].get("needs", [])) != complete_test_gate:
+    if any(
+        set(jobs[name].get("needs", [])) != complete_test_gate
+        for name in ("build-app", "publish-app")
+    ):
         fail("image builds must wait for all repository and App test lanes")
     blanket_publish_guard = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
     if blanket_publish_guard in caller:
@@ -843,8 +913,6 @@ def main() -> None:
         "HEAD_SHA: ${{ github.sha }}",
         "TRIGGER_REF: ${{ github.ref }}",
         '"$TRIGGER_REF" == "refs/heads/main"',
-        "app: ${{ matrix.app.app }}",
-        "publish: ${{ matrix.app.publish }}",
         "uses: ./.github/workflows/release.yaml",
     ):
         if required not in caller:
@@ -886,6 +954,7 @@ def main() -> None:
         "init",
         *test_lanes,
         "build-app",
+        "publish-app",
         "security",
         "privacy-sweep",
         "backlog-freeze",
