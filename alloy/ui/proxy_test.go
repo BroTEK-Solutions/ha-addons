@@ -3,11 +3,15 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -125,6 +129,126 @@ func TestAlloyProxyPreservesInboundRequestAndStripsForwardingHeaders(t *testing.
 			t.Errorf("upstream received forwarding header %s = %q, want absent", name, values)
 		}
 	}
+}
+
+func TestAlloyStatusViewKeepsIngressNavigation(t *testing.T) {
+	app, err := newAppHandler(&fakeStore{}, fakeValidator{}, &fakeSupervisor{}, "http://unused.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const configURL = "https://ingress.example.test/api/hassio_ingress/test-session/"
+	ingress := http.StripPrefix("/api/hassio_ingress/test-session", app)
+	config := httptest.NewRecorder()
+	ingress.ServeHTTP(config, httptest.NewRequest(http.MethodGet, configURL, nil))
+	statusURL := ingressLink(t, configURL, config.Body.String(), `<a [^>]*href="([^"]+)"[^>]*>Alloy status`)
+	if statusURL != configURL+"status.html" {
+		t.Fatalf("status link = %q, want the local status page under ingress", statusURL)
+	}
+	status := httptest.NewRecorder()
+	ingress.ServeHTTP(status, httptest.NewRequest(http.MethodGet, statusURL, nil))
+	if status.Code != http.StatusOK {
+		t.Fatalf("status shell = %d, want 200 without Alloy", status.Code)
+	}
+	if got := ingressLink(t, statusURL, status.Body.String(), `<iframe [^>]*src="([^"]+)"`); got != configURL+"alloy/" {
+		t.Fatalf("Alloy frame URL = %q, want %q", got, configURL+"alloy/")
+	}
+	backURL := ingressLink(t, statusURL, status.Body.String(), `<a [^>]*href="([^"]+)"[^>]*>Configuration</a>`)
+	back := httptest.NewRecorder()
+	ingress.ServeHTTP(back, httptest.NewRequest(http.MethodGet, backURL, nil))
+	if backURL != configURL || back.Code != http.StatusOK || back.Body.String() != config.Body.String() {
+		t.Fatalf("Configuration returned %d at %q, want the original page at %q", back.Code, backURL, configURL)
+	}
+}
+
+func TestAlloyProxyRecoversUnavailableDocuments(t *testing.T) {
+	var ready atomic.Bool
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !ready.Load() {
+			panic(http.ErrAbortHandler)
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, "Alloy UI: "+r.RequestURI)
+	}))
+	defer upstream.Close()
+	app, err := newAppHandler(&fakeStore{}, fakeValidator{}, &fakeSupervisor{}, upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const base = "https://ingress.example.test/api/hassio_ingress/test-session/"
+	const deepPath = "alloy/component/a%2Fb?filter=a%2Bb&empty="
+	ingress := http.StripPrefix("/api/hassio_ingress/test-session", app)
+	get := func(target, dest, accept string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, target, nil)
+		if dest != "" {
+			r.Header.Set("Sec-Fetch-Dest", dest)
+		}
+		r.Header.Set("Accept", accept)
+		w := httptest.NewRecorder()
+		ingress.ServeHTTP(w, r)
+		return w
+	}
+	for _, tc := range []struct {
+		name, path, dest, accept string
+		document                 bool
+	}{
+		{"iframe", "alloy/", "iframe", "*/*", true},
+		{"deep document", deepPath, "document", "text/html", true},
+		{"legacy navigation", "alloy/", "", "text/html,application/xhtml+xml,*/*;q=0.8", true},
+		{"script", "alloy/assets/app.js", "script", "text/html", false},
+		{"fetch", "alloy/api/v0/web/graph", "empty", "*/*", false},
+		{"wildcard", "alloy/api/v0/web/graph", "", "*/*", false},
+		{"unacceptable HTML", "alloy/", "", "text/html;q=0,*/*", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := base + tc.path
+			response := get(target, tc.dest, tc.accept)
+			wantType := "text/plain"
+			if tc.document {
+				wantType = "text/html"
+			}
+			if response.Code != http.StatusBadGateway || !strings.HasPrefix(response.Header().Get("Content-Type"), wantType+";") {
+				t.Fatalf("unavailable proxy = %d %q, want 502 %s", response.Code, response.Header().Get("Content-Type"), wantType)
+			}
+			if !tc.document {
+				if response.Body.String() != "Alloy is not ready\n" {
+					t.Fatalf("non-document error = %q", response.Body.String())
+				}
+				return
+			}
+			body := response.Body.String()
+			if back := ingressLink(t, target, body, `<a [^>]*href="([^"]+)"[^>]*target="_parent"[^>]*>Back to Configuration</a>`); back != base {
+				t.Fatalf("recovery back URL = %q, want %q", back, base)
+			}
+			retry := ingressLink(t, target, body, `<a [^>]*href="([^"]+)"[^>]*>Retry</a>`)
+			if retry != target {
+				t.Fatalf("retry URL = %q, want %q", retry, target)
+			}
+			ready.Store(true)
+			defer ready.Store(false)
+			response = get(retry, tc.dest, tc.accept)
+			if want := "Alloy UI: /" + tc.path; response.Code != http.StatusOK || response.Body.String() != want {
+				t.Fatalf("retry = %d %q, want 200 %q", response.Code, response.Body.String(), want)
+			}
+		})
+	}
+}
+
+func ingressLink(t *testing.T, base, document, pattern string) string {
+	t.Helper()
+	match := regexp.MustCompile(pattern).FindStringSubmatch(document)
+	if match == nil {
+		t.Fatalf("missing ingress navigation element matching %q", pattern)
+	}
+	ref := html.UnescapeString(match[1])
+	page, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := page.Parse(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resolved.String()
 }
 
 func TestAlloyProxyBoundsUnresponsiveUpstream(t *testing.T) {
