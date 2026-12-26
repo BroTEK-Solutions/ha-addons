@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.4.0](https://github.com/BroTEK-Solutions/ha-addons/compare/alloy-host-v1.3.0...alloy-host-v1.4.0) (2026-12-26)
+
+
+### Features
+
+* **alloy:** preview configuration and reload compatible changes ([#539](https://github.com/BroTEK-Solutions/ha-addons/issues/539)) ([72ee347](https://github.com/BroTEK-Solutions/ha-addons/commit/72ee34770b621061b3adb03c016292f7a2c41a0f))
+* **alloy:** show component health and check configured destinations ([#536](https://github.com/BroTEK-Solutions/ha-addons/issues/536)) ([9248840](https://github.com/BroTEK-Solutions/ha-addons/commit/9248840f5051b83ec3da8a3b6f66bf19bbb2912d))
+
+
+### Bug Fixes
+
+* **alloy:** keep settings and restart navigation predictable ([#529](https://github.com/BroTEK-Solutions/ha-addons/issues/529)) ([b94b562](https://github.com/BroTEK-Solutions/ha-addons/commit/b94b562b5c9718d5cdcff8144e8df8d2691bc838))
+
 ## [1.3.0](https://github.com/BroTEK-Solutions/ha-addons/compare/alloy-host-v1.2.0...alloy-host-v1.3.0) (2026-12-25)
 
 
