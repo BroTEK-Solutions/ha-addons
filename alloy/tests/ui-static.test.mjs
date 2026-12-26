@@ -67,12 +67,12 @@ assert.doesNotMatch(html, /Step [123] of 3/, "AC3: step headings must not claim 
 
 const secretField = {
   name: "loki_password",
-  dataset: { secret: "", configured: "true" },
+  dataset: { secret: "" },
   value: "replacement-token",
   placeholder: "Configured — leave blank to keep",
   disabled: false,
 };
-const clearSecret = { checked: true };
+const clearSecret = { checked: true, disabled: true, dataset: { clearSecret: "loki_password" } };
 const formListeners = {};
 const modeListeners = {};
 const modeSelect = { value: "local", checked: false, required: true, disabled: false, addEventListener(event, listener) { modeListeners[event] = listener; } };
@@ -100,6 +100,7 @@ const form = {
       return [logLevelField, liveDebuggingField, additionalArgsField, additionalConfigField, smartMetricsField, processMetricsField, fleetUrlField, fleetUsernameField]
         .filter((field) => !field.disabled);
     }
+    if (selector === "[data-secret]:not([disabled])") return secretField.disabled ? [] : [secretField];
     if (selector === "label + .help") return labelHelpFixtures;
     return [];
   },
@@ -186,6 +187,11 @@ const processMetricsField = { name: "process_metrics", type: "checkbox", checked
 const processMetricsWrapper = { dataset: { mode: "local", hostProcesses: "" }, hidden: false, querySelectorAll() { return [processMetricsField]; } };
 const smartMetricsField = { name: "smart_metrics", type: "checkbox", checked: false, disabled: false, dataset: {} };
 const localMetricsWrapper = { dataset: { mode: "local" }, hidden: false, querySelectorAll() { return [smartMetricsField]; } };
+const localSecretSection = {
+  dataset: { mode: "local", wizardStep: "config" },
+  hidden: true,
+  querySelectorAll() { return [secretField, clearSecret]; },
+};
 const starterHostMetricsField = { dataset: { starter: "host_metrics" }, type: "checkbox", checked: true };
 const starterHomeAssistantMetricsField = { dataset: { starter: "homeassistant_metrics" }, type: "checkbox", checked: false };
 const starterAlloyMetricsField = { dataset: { starter: "alloy_metrics" }, type: "checkbox", checked: true };
@@ -333,6 +339,7 @@ globalThis.document = {
         liveDebuggingWrapper,
         additionalConfigWrapper,
         localMetricsWrapper,
+        localSecretSection,
         processMetricsWrapper,
         manualSection,
       ];
@@ -759,6 +766,41 @@ async function runNextFakeTimer() {
 }
 
 try {
+  // #517: Replacement and clearing use the same Local token control.
+  modeSelect.value = "local";
+  configFixture = {
+    options: { operation_mode: "local", loki_url: "https://logs.example/push" },
+    secrets: { loki_password: true }, mode: "local", mode_configured: true, legacy_hybrid: false, restart_required: false,
+  };
+  await bootFreshApp();
+  assert.equal(clearSecret.disabled, false, "#517: a stored Local token can be cleared");
+  clearSecret.checked = true;
+  secretField.value = "replacement-token";
+  formListeners.input({ target: secretField });
+  let postsBefore = configSaves().length;
+  formListeners.submit({ preventDefault() {} });
+  await settle();
+  assert.equal(configSaves().length, postsBefore + 1);
+  assert.equal(JSON.parse(configSaves().at(-1).body).secrets.loki_password, "replacement-token", "#517: a typed token must win over a checked clear box");
+
+  clearSecret.checked = true;
+  configFixture = { ...configFixture, secrets: { loki_password: false } };
+  postsBefore = configSaves().length;
+  formListeners.submit({ preventDefault() {} });
+  await settle();
+  assert.equal(configSaves().length, postsBefore + 1);
+  assert.equal(JSON.parse(configSaves().at(-1).body).secrets.loki_password, "", "#517: clear with no typed token must remove a stored Local token");
+  assert.equal(clearSecret.disabled, true, "#517: clear must be disabled when no token is stored");
+  wizardListeners["back:click"]();
+  wizardListeners["next:click"]();
+  assert.equal(secretField.disabled, false, "#517: Local token entry must remain available");
+  assert.equal(clearSecret.disabled, true, "#517: clear must stay disabled after returning to settings");
+  assert.doesNotMatch(html, /data-clear-secret="gcloud_rw_api_key"/, "#517: Fleet must not offer to clear its required key");
+  for (const name of ["loki_password", "prometheus_password", "tempo_password", "pyroscope_password"]) {
+    const input = html.match(new RegExp(`<input\\b[^>]*\\bname="${name}"[^>]*>`))?.[0] ?? "";
+    assert.match(input, /\bautocomplete="new-password"/, `#517: ${name} must be marked as a replacement credential`);
+  }
+
   // AC1 & AC2: Save keeps server confirmation after config reload and displays
   // a persistent "saved changes are not running yet" notice while restart_required=true.
   configGetOverride = null;
