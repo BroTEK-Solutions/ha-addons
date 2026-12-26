@@ -41,7 +41,7 @@ jobs:
           just-version: '1.60.0'
 
       - name: Set up uv
-        uses: rknightion/.github/.github/actions/setup-uv@28aeb18a5e015f3a2df873d98bcd2e79659a0ee4 # v1.65.3
+        uses: rknightion/.github/.github/actions/setup-uv@97bf28985eafdc3d0eeddeff9c639e27c7a04ecf # v1.67.2
 
       - name: Install squashfs-tools
         run: sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools

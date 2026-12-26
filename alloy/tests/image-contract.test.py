@@ -1,9 +1,17 @@
 """Check the Alloy image and S6 wiring needed by the ingress UI."""
 
+import importlib.util
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location(
+    "apparmor_rules", ROOT.parent / "tests/apparmor_rules.py"
+)
+assert spec is not None and spec.loader is not None
+rule_checks = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rule_checks)
+
 dockerfile = (ROOT / "Dockerfile").read_text()
 alloy_run = (ROOT / "rootfs/etc/s6-overlay/s6-rc.d/alloy/run").read_text()
 init_run = (ROOT / "rootfs/etc/s6-overlay/s6-rc.d/init-alloy/run").read_text()
@@ -30,95 +38,6 @@ apparmor = (ROOT / "apparmor.txt").read_text()
 apparmor_rules = [
     line.strip() for line in apparmor.splitlines() if not line.lstrip().startswith("#")
 ]
-
-_APPARMOR_FILE_PERMS = re.compile(r"^[rwalkmxipPuUcC]+$")
-_APPARMOR_FILE_QUALIFIERS = frozenset({"audit", "deny", "allow", "owner", "file"})
-
-
-def _strip_apparmor_comment(line: str) -> str:
-    in_quotes = False
-    escaped = False
-    for idx, ch in enumerate(line):
-        if escaped:
-            escaped = False
-            continue
-        if ch == "\\":
-            escaped = True
-            continue
-        if ch == '"':
-            in_quotes = not in_quotes
-            continue
-        if ch == "#" and not in_quotes:
-            return line[:idx].strip()
-    return line.strip()
-
-
-def _is_apparmor_path(token: str) -> bool:
-    unquoted = token[1:-1] if len(token) >= 2 and token[0] == '"' and token[-1] == '"' else token
-    return unquoted.startswith(("/", "@{"))
-
-
-def is_writable_file_rule(rule: str) -> bool:
-    """Return True if an AppArmor file rule grants write or append access."""
-    body = _strip_apparmor_comment(rule)
-    if not body.endswith(","):
-        return False
-    body = body[:-1].strip()
-    raw_tokens = re.findall(r'"(?:\\.|[^"\\])*"|\S+', body)
-    tokens: list[str] = []
-    for token in raw_tokens:
-        if not token.startswith('"') and "->" in token:
-            head = token.split("->", 1)[0]
-            if head:
-                tokens.append(head)
-            break
-        tokens.append(token)
-
-    idx = 0
-    denied = False
-    while idx < len(tokens) and tokens[idx] in _APPARMOR_FILE_QUALIFIERS:
-        if tokens[idx] == "deny":
-            denied = True
-        idx += 1
-    if denied:
-        return False
-
-    rest = tokens[idx:]
-    if len(rest) != 2:
-        return False
-
-    first, second = rest
-    if _is_apparmor_path(first) and _APPARMOR_FILE_PERMS.fullmatch(second):
-        perms = second
-    elif _is_apparmor_path(second) and _APPARMOR_FILE_PERMS.fullmatch(first):
-        perms = first
-    else:
-        return False
-
-    return "w" in perms or "a" in perms
-
-
-_WRITABLE_RULE_CASES = (
-    "/usr/** mrw,",
-    "/usr/** kw,",
-    "/usr/** a,",
-    "/usr/** ra,",
-    "owner /data/** rw,",
-    "/usr/bin/helper rwPx,",
-    "/usr/bin/helper rwPx -> helper,",
-    "/usr/** rw, # trailing comment",
-)
-_NON_WRITABLE_RULE_CASES = (
-    "/{,**} rm,",
-    "/etc/passwd r,",
-    "@{PROC}/** r,",
-    "/usr/bin/alloy ix,",
-    "/etc/passwd r, # rw in comment",
-    "network netlink raw,",
-    "capability chown,",
-    "capability dac_read_search,",
-    "deny /tmp/** w,",
-)
 
 checks = {
     "BUILD_FROM is declared before every build stage": dockerfile.index("ARG BUILD_FROM")
@@ -177,15 +96,19 @@ checks = {
     "AppArmor keeps reads and memory-mapping broad": "/{,**} rm," in apparmor_rules,
     # The writable set is the point of the profile: everything else is read-only.
     "AppArmor writable-rule parser catches all write and append permission tokens": [
-        rule for rule in _WRITABLE_RULE_CASES if not is_writable_file_rule(rule)
+        rule
+        for rule in rule_checks.WRITABLE_RULE_CASES
+        if not rule_checks.is_writable_file_rule(rule)
     ]
     == [],
     "AppArmor writable-rule parser skips read-only and non-file rules": [
-        rule for rule in _NON_WRITABLE_RULE_CASES if is_writable_file_rule(rule)
+        rule
+        for rule in rule_checks.NON_WRITABLE_RULE_CASES
+        if rule_checks.is_writable_file_rule(rule)
     ]
     == [],
     "AppArmor writes are confined to App state": {
-        rule for rule in apparmor_rules if is_writable_file_rule(rule)
+        rule for rule in apparmor_rules if rule_checks.is_writable_file_rule(rule)
     }
     == {
         "/etc/services.d/** rwix,",
@@ -271,9 +194,9 @@ checks.update(
         }
         == {rule for rule in apparmor_rules if rule.startswith("capability")},
         "the variant's writable paths match the standard App's": {
-            rule for rule in variant_apparmor_rules if is_writable_file_rule(rule)
+            rule for rule in variant_apparmor_rules if rule_checks.is_writable_file_rule(rule)
         }
-        == {rule for rule in apparmor_rules if is_writable_file_rule(rule)},
+        == {rule for rule in apparmor_rules if rule_checks.is_writable_file_rule(rule)},
     }
 )
 

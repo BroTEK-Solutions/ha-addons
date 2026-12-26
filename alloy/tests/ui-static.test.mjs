@@ -78,7 +78,10 @@ const modeListeners = {};
 const modeSelect = { value: "local", checked: false, required: true, disabled: false, addEventListener(event, listener) { modeListeners[event] = listener; } };
 const manualListeners = {};
 const manualToggle = { name: "manual_config_enabled", type: "checkbox", checked: false, dataset: {}, addEventListener(event, listener) { manualListeners[event] = listener; } };
-const manualField = { name: "manual_config", disabled: true, required: false, value: "", dataset: {} };
+let previewSaved, seedManual;
+const previewPanel = { hidden: true };
+const previewText = { value: "" };
+const manualField = { focus() {}, name: "manual_config", disabled: true, required: false, value: "", dataset: {} };
 const manualPanel = {
   hidden: true,
   querySelectorAll() { return [manualField]; },
@@ -246,12 +249,13 @@ const testConnectionsButton = { type: "button", disabled: false, addEventListene
 const requests = [];
 let saveAndRestart;
 const saveRestartButton = { disabled: false, addEventListener(_event, listener) { saveAndRestart = listener; } };
-// How the mocked api/restart call answers: "accepted" is this service's own
+// How the mocked api/apply call answers: "accepted" is this service's own
 // reply, "gateway" is the plain 502 Home Assistant ingress synthesizes once
 // Supervisor has stopped the container, and "rejected" is this service reporting
 // that Supervisor refused the restart.
 let restartOutcome = "accepted";
 const restartResponses = {
+  reloaded: { ok: true, status: 200 },
   accepted: {
     ok: true,
     status: 202,
@@ -296,6 +300,10 @@ globalThis.document = {
     if (selector === "#recover-settings") return recoverSettingsButton;
     if (selector === "#operation_mode") return modeSelect;
     if (selector === "#legacy-warning") return legacyWarning;
+    if (selector === "#config-preview") return previewPanel;
+    if (selector === "#preview-text") return previewText;
+    if (selector === "#preview-config") return { addEventListener(_, fn) { previewSaved = fn; } };
+    if (selector === "#seed-manual") return { addEventListener(_, fn) { seedManual = fn; } };
     if (selector === "#manual_config_enabled") return manualToggle;
     if (selector === "#manual-config-panel") return manualPanel;
     if (selector === "#fleet-reference") return fleetReference;
@@ -401,7 +409,8 @@ function clearBackgroundTimers() {
 }
 globalThis.fetch = async (url, options = {}) => {
   requests.push({ url, method: options.method || "GET", body: options.body });
-  if (url === "api/restart") return restartResponses[restartOutcome];
+  if (url === "api/preview") return { ok: true, json: async () => ({ config: 'logging { level = "info" }\n' }) };
+  if (url === "api/apply") return restartResponses[restartOutcome];
   if (url === "api/config" && options.method !== "POST" && configGetOverride) {
     return configGetOverride();
   }
@@ -528,7 +537,7 @@ assert.equal(fleetReference.hidden, true, "changing a setting must withdraw the 
 generateFleetReference();
 await new Promise((resolve) => setTimeout(resolve, 0));
 assert.equal(referencePosts(), issuedBeforeEdit, "edited settings must not render a manifest before restart");
-assert.match(notice.textContent, /Save & restart/, "the UI must explain how to apply edited settings");
+assert.match(notice.textContent, /Save & apply/, "the UI must explain how to apply edited settings");
 // Save & restart: the restart request is expected not to answer, because
 // Supervisor stops this container while it is still open. Ingress reports that as
 // a plain 502, which must be read as "already restarting" rather than as a
@@ -547,6 +556,13 @@ globalThis.clearTimeout = () => {};
 const settle = async () => {
   for (let tick = 0; tick < 8; tick += 1) await new Promise((resolve) => rawSetTimeout(resolve, 0));
 };
+
+restartOutcome = "reloaded";
+saveAndRestart();
+await settle();
+assert.equal(saveRestartButton.disabled, false, "a hot reload must unlock controls");
+assert.equal(scheduled.length, 0, "hot reload does not poll for a restart");
+assert.doesNotMatch(runtimeStatus.textContent, /saved changes are not running yet/i);
 
 // A restart Supervisor actually refused still has to surface: that answer comes
 // from this service, as its JSON envelope, and never from ingress.
@@ -1597,6 +1613,23 @@ try {
   elementByIdMap = {};
 
   console.log("PASS: #479 help aria-describedby linking, mode-card mark, and aria-current verified");
+
+  const beforePreview = requests.length;
+  manualField.value = "logging {}";
+  await previewSaved();
+  assert.equal(previewPanel.hidden, false);
+  assert.equal(previewText.value, 'logging { level = "info" }\n');
+  seedManual();
+  assert.equal(manualField.value, "logging {}", "seeding must preserve an existing manual configuration");
+  manualField.value = " ";
+  seedManual();
+  assert.equal(manualField.value, " ", "even whitespace is non-empty text");
+  manualField.value = "";
+  seedManual();
+  assert.equal(manualToggle.checked, true);
+  assert.equal(manualField.value, previewText.value);
+  assert.deepEqual(requests.slice(beforePreview).map(({ method, url }) => [method, url]), [["GET", "api/preview"]], "preview and seed must not save");
+  console.log("PASS: preview and manual seeding preserve existing text without saving");
 } finally {
   fakeTimers.clear();
   clearBackgroundTimers();
