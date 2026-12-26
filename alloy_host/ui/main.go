@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -113,6 +115,40 @@ func newAppHandlerWithReferences(store settingsStore, validator candidateValidat
 			HostProcesses:     currentHostProcessStatus(),
 		})
 	})
+	mux.HandleFunc("GET /api/preview", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		settings, err := store.LoadSnapshot(r.Context())
+		if err != nil {
+			writeError(w, http.StatusBadGateway, errors.New("cannot read saved settings"))
+			return
+		}
+		projected := projectConfig(settings)
+		if !projected.ModeConfigured {
+			writeError(w, http.StatusBadRequest, errors.New("save Fleet or Local settings before previewing"))
+			return
+		}
+		// Only presence is needed for init's credential pair checks. Do not
+		// send stored secrets or the override through the preview renderer.
+		delete(projected.Options, "manual_config")
+		delete(projected.Options, "manual_config_enabled")
+		for key := range projected.Secrets {
+			projected.Options[key] = "set"
+		}
+		config, _, err := renderSaved(r.Context(), projected.Options)
+		if err != nil {
+			writeRequestError(w, r, http.StatusBadRequest, errors.New("cannot generate a preview from the saved settings"))
+			return
+		}
+		// Additional configuration is verbatim. Refuse a preview that would
+		// echo a stored credential copied into a non-secret field.
+		for _, key := range secretOptionNames {
+			if secret := stringSetting(settings, key, ""); secret != "" && bytes.Contains(config, []byte(secret)) {
+				writeError(w, http.StatusBadRequest, errors.New("preview contains a stored secret; use sys.env() instead"))
+				return
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"config": string(config)})
+	})
 	mux.HandleFunc("/api/config", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
@@ -176,7 +212,7 @@ func newAppHandlerWithReferences(store settingsStore, validator candidateValidat
 				writeRequestError(w, r, status, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, apiResponse{OK: true, Message: "Configuration saved. Restart Alloy to apply it."})
+			writeJSON(w, http.StatusOK, apiResponse{OK: true, Message: "Configuration saved. Choose Save & apply when ready."})
 		default:
 			w.Header().Set("Allow", "GET, POST")
 			writeError(w, http.StatusMethodNotAllowed, errors.New("method not allowed"))
@@ -219,17 +255,25 @@ func newAppHandlerWithReferences(store settingsStore, validator candidateValidat
 		writeJSON(w, http.StatusOK, apiResponse{OK: true, Message: "Previous settings archived. Configure Alloy again, then disable Safe mode and restart."})
 	})
 
+	mux.HandleFunc("POST /api/apply", func(w http.ResponseWriter, r *http.Request) {
+		err := applySaved(r.Context(), store, alloyURL)
+		if errors.Is(err, errNeedsRestart) {
+			requestRestart(w, r, supervisor)
+			return
+		}
+		if err != nil {
+			writeRequestError(w, r, http.StatusBadGateway, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, apiResponse{OK: true, Message: "Alloy configuration reloaded."})
+	})
 	mux.HandleFunc("/api/restart", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
 			writeError(w, http.StatusMethodNotAllowed, errors.New("method not allowed"))
 			return
 		}
-		if err := supervisor.Restart(r.Context()); err != nil {
-			writeRequestError(w, r, http.StatusBadGateway, err)
-			return
-		}
-		writeJSON(w, http.StatusAccepted, apiResponse{OK: true, Message: "Restart requested."})
+		requestRestart(w, r, supervisor)
 	})
 	mux.HandleFunc("/api/fleet-reference", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -290,6 +334,82 @@ func newAppHandlerWithReferences(store settingsStore, validator candidateValidat
 		staticFiles.ServeHTTP(w, r)
 	}))
 	return securityHeaders(withAPIBudget(mux, 30*time.Second)), nil
+}
+
+func requestRestart(w http.ResponseWriter, r *http.Request, supervisor supervisorAPI) {
+	if err := supervisor.Restart(r.Context()); err != nil {
+		writeRequestError(w, r, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, apiResponse{OK: true, Message: "Restart requested."})
+}
+
+var errNeedsRestart = errors.New("startup inputs changed or unavailable")
+
+func applySaved(ctx context.Context, store settingsStore, alloyURL string) error {
+	if envBool("SAFE_MODE") {
+		return errNeedsRestart
+	}
+	return store.Update(ctx, func(settings map[string]any) (map[string]any, error) {
+		dir := envOr("CONFIG_DIR", "/etc/alloy")
+		startup, err := os.ReadFile(filepath.Join(dir, ".startup"))
+		if err != nil || len(startup) == 0 {
+			return nil, errNeedsRestart
+		}
+		config, candidate, err := renderSaved(ctx, settings)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil || !bytes.Equal(candidate, startup) {
+			return nil, errNeedsRestart
+		}
+		path := filepath.Join(dir, "config.alloy")
+		previous, err := os.ReadFile(path)
+		if err != nil {
+			return nil, errNeedsRestart
+		}
+		// Stage both files before replacing either, so rollback needs only a rename.
+		stage, err := os.MkdirTemp(dir, ".apply-*")
+		if err != nil {
+			return nil, err
+		}
+		defer os.RemoveAll(stage)
+		old, next := filepath.Join(stage, "previous"), filepath.Join(stage, "next")
+		if err := os.WriteFile(old, previous, 0o600); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(next, config, 0o600); err != nil {
+			return nil, err
+		}
+		if err := os.Rename(next, path); err != nil {
+			return nil, err
+		}
+		if err := reloadAlloy(ctx, alloyURL); err != nil {
+			if restoreErr := os.Rename(old, path); restoreErr != nil {
+				return nil, fmt.Errorf("reload failed and could not restore previous configuration: %w", restoreErr)
+			}
+			return nil, err
+		}
+		settings["restart_required"] = false
+		return settings, nil
+	})
+}
+
+func reloadAlloy(ctx context.Context, alloyURL string) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(alloyURL, "/")+"/-/reload", nil)
+	if err != nil {
+		return err
+	}
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(request)
+	if err != nil {
+		return errors.New("Alloy reload failed. The previous file was restored. Check Alloy status before retrying.")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("Alloy rejected the reload (HTTP %d). The previous file was restored. Check the App logs", response.StatusCode)
+	}
+	return nil
 }
 
 func probeAlloyEndpoint(ctx context.Context, alloyURL, path string, detailLimit int64) (bool, string) {
