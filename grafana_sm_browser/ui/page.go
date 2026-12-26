@@ -3,10 +3,10 @@
 package main
 
 const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Synthetic Monitoring probe status</title>
+<title>{{PROBE_LABEL}} status</title>
 <style>
 :root{color-scheme:light dark}body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;padding:1.5rem;line-height:1.5}main{max-width:64rem;margin:auto}h1{font-size:1.5rem;margin:0 0 .25rem}h2{font-size:1.1rem;margin:0 0 .5rem}section{margin:1.75rem 0}.lede,.note{opacity:.75}.note{font-size:.875rem}.state{font-weight:600}.ok::before{content:"●  ";color:#2e7d32}.bad::before{content:"●  ";color:#c62828}.unknown::before{content:"●  ";opacity:.5}dl{display:grid;grid-template-columns:max-content 1fr;gap:.25rem 1rem}dt{font-weight:600}dd{margin:0;font-family:ui-monospace,monospace;overflow-wrap:anywhere}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.4rem .5rem;border-bottom:1px solid rgba(128,128,128,.35)}th{font-size:.8rem;text-transform:uppercase;opacity:.7}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.75rem}.card{border:1px solid rgba(128,128,128,.35);padding:.75rem}.card strong{display:block;font-size:1.35rem}.footer{font-size:.875rem;display:flex;gap:.75rem;align-items:center}button{font:inherit;padding:.3rem .75rem;cursor:pointer}button[aria-disabled="true"]{opacity:.6;cursor:default}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
-</style><main><h1>Synthetic Monitoring probe</h1><p class="lede">Read-only operational diagnostics. Change settings on the Home Assistant <strong>Configuration</strong> tab.</p>
+</style><main><h1>{{PROBE_LABEL}}</h1><p class="lede">Read-only operational diagnostics. Change settings on the Home Assistant <strong>Configuration</strong> tab.</p>
 <section><h2>Agent and Grafana Cloud</h2><p id="agent" class="state unknown">Checking…</p><p id="cloud" class="state unknown">Checking…</p><p id="endpoint" class="state unknown">Checking API endpoint…</p><p class="note">Connection state comes from the agent. Endpoint reachability is a separate TCP test from this App.</p></section>
 <section><h2>Probe configuration</h2><dl id="config"></dl></section>
 <section><h2>Publishing totals</h2><div id="totals" class="cards"></div><p class="note">Counters cover the lifetime of the current agent process and reset when the App restarts.</p></section>
