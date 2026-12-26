@@ -70,12 +70,8 @@ function renderRuntimeStatus() {
     ? ["Saved changes are not running yet. Save & restart or restart the App to apply them.", ...lastStatusMessages]
     : lastStatusMessages;
   const text = messages.join(" ");
-  const hidden = messages.length === 0;
   if (runtimeStatus.textContent !== text) {
     runtimeStatus.textContent = text;
-  }
-  if (runtimeStatus.hidden !== hidden) {
-    runtimeStatus.hidden = hidden;
   }
 }
 
