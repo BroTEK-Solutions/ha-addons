@@ -433,7 +433,7 @@ def verify_target_with_retries(
     return False, last_detail
 
 
-def has_active_build_run(
+def lookup_active_build_run(
     transport: Transport,
     repo: str,
     commit_sha: str,
@@ -441,25 +441,45 @@ def has_active_build_run(
     *,
     current_run_id: int | None = None,
     api_base: str = "https://api.github.com",
-) -> bool:
+    max_attempts: int = DEFAULT_MAX_ATTEMPTS,
+    retry_delay: float = DEFAULT_RETRY_DELAY_SECONDS,
+    sleep: Callable[[float], None] = time.sleep,
+) -> tuple[bool, str]:
+    """Return whether another build is active, with observations on refusal."""
     query = urllib.parse.urlencode({"head_sha": commit_sha, "event": "push", "per_page": "100"})
-    payload, _ = github_get_json(
-        transport,
-        f"{api_base}/repos/{repo}/actions/workflows/builder.yaml/runs?{query}",
-        token,
-    )
-    runs = payload.get("workflow_runs") if isinstance(payload, dict) else None
-    if not isinstance(runs, list):
-        raise ReleaseGateError(f"Unexpected workflow_runs response for commit {commit_sha}")
-    for run in runs:
-        if not isinstance(run, dict):
-            continue
-        run_id = run.get("id")
-        if current_run_id is not None and run_id == current_run_id:
-            continue
-        if run.get("status") in ACTIVE_RUN_STATUSES:
-            return True
-    return False
+    url = f"{api_base}/repos/{repo}/actions/workflows/builder.yaml/runs?{query}"
+    observed: dict[str, None] = {}
+    last_error: ReleaseGateError | None = None
+    for attempt in range(1, max_attempts + 1):
+        try:
+            payload, _ = github_get_json(transport, url, token)
+            runs = payload.get("workflow_runs") if isinstance(payload, dict) else None
+            if not isinstance(runs, list):
+                raise ReleaseGateError(f"Unexpected workflow_runs response for commit {commit_sha}")
+        except ReleaseGateError as error:
+            last_error = error
+        else:
+            last_error = None
+            for run in runs:
+                if not isinstance(run, dict):
+                    continue
+                run_id = run.get("id")
+                status = run.get("status")
+                conclusion = run.get("conclusion")
+                excluded = current_run_id is not None and run_id == current_run_id
+                if not excluded and isinstance(status, str) and status in ACTIVE_RUN_STATUSES:
+                    return True, ""
+                note = " (current run excluded)" if excluded else ""
+                observed[f"id={run_id!r}, status={status!r}, conclusion={conclusion!r}{note}"] = (
+                    None
+                )
+        if attempt < max_attempts:
+            sleep(retry_delay)
+
+    detail = f"observed runs: {', '.join(observed) or 'none'}"
+    if last_error is not None:
+        raise ReleaseGateError(f"{last_error}; {detail}") from last_error
+    return False, detail
 
 
 def evaluate_gate(
@@ -481,17 +501,25 @@ def evaluate_gate(
         if not pending_prs:
             messages.append("No merged autorelease: pending PRs; proceeding with PR refresh.")
             return True, messages
-        stuck: list[PendingReleasePR] = []
+        stuck: list[str] = []
         active: list[PendingReleasePR] = []
         for pr in pending_prs:
-            if has_active_build_run(
-                transport, repo, pr.merge_commit_sha, token, current_run_id=current_run_id
-            ):
+            has_active, detail = lookup_active_build_run(
+                transport,
+                repo,
+                pr.merge_commit_sha,
+                token,
+                current_run_id=current_run_id,
+                max_attempts=max_attempts,
+                retry_delay=retry_delay,
+                sleep=sleep,
+            )
+            if has_active:
                 active.append(pr)
             else:
-                stuck.append(pr)
+                stuck.append(f"#{pr.number} ({pr.merge_commit_sha[:7]}): {detail}")
         if stuck:
-            summary = ", ".join(f"#{pr.number} ({pr.merge_commit_sha[:7]})" for pr in stuck)
+            summary = " | ".join(stuck)
             raise ReleaseGateError(
                 f"Merged release PR(s) still carry '{PENDING_LABEL}' with no active Build Apps "
                 f"run: {summary}. Recover the failed publication run before refreshing release PRs."
@@ -542,13 +570,21 @@ def evaluate_gate(
     deferred: list[str] = []
     stuck_details: list[str] = []
     for pr, failures in missing_by_pr:
-        if has_active_build_run(
-            transport, repo, pr.merge_commit_sha, token, current_run_id=current_run_id
-        ):
+        has_active, detail = lookup_active_build_run(
+            transport,
+            repo,
+            pr.merge_commit_sha,
+            token,
+            current_run_id=current_run_id,
+            max_attempts=max_attempts,
+            retry_delay=retry_delay,
+            sleep=sleep,
+        )
+        if has_active:
             deferred.append(f"#{pr.number} ({'; '.join(failures)})")
         else:
             stuck_details.append(
-                f"PR #{pr.number} ({pr.merge_commit_sha[:7]}): {'; '.join(failures)}"
+                f"PR #{pr.number} ({pr.merge_commit_sha[:7]}): {'; '.join(failures)}; {detail}"
             )
 
     if stuck_details:
