@@ -360,8 +360,14 @@ globalThis.URL = Object.assign(globalThis.URL, {
   revokeObjectURL(href) { revoked.push(href); },
 });
 let reloadCount = 0;
-globalThis.location = { hostname: "example.ui.nabu.casa", reload() { reloadCount += 1; } };
+globalThis.location = { hostname: "example.ui.nabu.casa", pathname: "/alloy/", reload() { reloadCount += 1; } };
 globalThis.window = { scrollTo() {} };
+const storedSessionValues = new Map();
+globalThis.sessionStorage = {
+  getItem(key) { return storedSessionValues.get(key) ?? null; },
+  setItem(key, value) { storedSessionValues.set(key, String(value)); },
+  removeItem(key) { storedSessionValues.delete(key); },
+};
 let statusFixture = null;
 let configGetOverride = null;
 let configPostOverride = null;
@@ -1183,7 +1189,7 @@ try {
   assert.equal(configStepHeadingFocuses, 0, "AC2: reload after Save must not call config heading focus");
   assert.equal(modeStepHeadingFocuses, 0, "AC2: reload after Save must not call mode heading focus");
 
-  // AC2 + AC3: Automatic Fleet starter transition must not move focus; Back to Fleet settings must focus config heading.
+  // #520: A normal visit opens Fleet settings. Only this page's Save & restart opens the starter once.
   configFixture = {
     options: { operation_mode: "fleet", fleet_url: "https://fleet.example", fleet_username: "123" },
     secrets: { gcloud_rw_api_key: true }, mode: "fleet", mode_configured: true, legacy_hybrid: false, restart_required: false,
@@ -1195,7 +1201,21 @@ try {
   resetHeadingFocusCounts();
   globalThis.document.activeElement = sentinelActiveElement;
   await bootFreshApp();
-  assert.equal(fleetStarterForm.hidden, false, "AC2/AC3: healthy applied Fleet config automatically opens starter step");
+  assert.equal(configHeading.hidden, false, "#520: a plain healthy Fleet load must stay on settings");
+  assert.equal(fleetStarterForm.hidden, true, "#520: a plain Fleet load must not open the starter");
+  assert.equal(wizardStarterReopen.hidden, false, "#520: a plain Fleet load must offer the starter button");
+
+  restartOutcome = "accepted";
+  saveAndRestart();
+  await settle();
+  assert.equal(await runNextFakeTimer(), true, "#520: Save & restart must probe for recovery");
+  assert.equal(reloadCount, 1, "#520: the reconnect must reload the page");
+  statusFixture = { ...statusFixture, alloy_ready: false, alloy_healthy: false };
+  await bootFreshApp();
+  assert.equal(fleetStarterForm.hidden, true, "#520: the starter must wait until Alloy is healthy");
+  statusFixture = { ...statusFixture, alloy_ready: true, alloy_healthy: true };
+  assert.equal(await runNextFakeTimer(), true, "#520: the reload must poll for health");
+  assert.equal(fleetStarterForm.hidden, false, "#520: the reload after Save & restart must open the starter once healthy");
   assert.equal(globalThis.document.activeElement, sentinelActiveElement, "AC2: automatic starter transition must not move focus");
   assert.equal(starterStepHeadingFocuses, 0, "AC2: automatic starter transition must not focus starter heading");
 
@@ -1206,6 +1226,10 @@ try {
   assert.equal(configHeading.hidden, false, "AC1/AC3: Back to Fleet settings must open config step");
   assert.equal(globalThis.document.activeElement, configStepHeading, "AC1/AC3: Back to Fleet settings must focus config step heading");
   assert.equal(configStepHeadingFocuses, 1, "AC1/AC3: Back to Fleet settings must focus config heading once");
+
+  await bootFreshApp();
+  assert.equal(configHeading.hidden, false, "#520: another reload must stay on Fleet settings");
+  assert.equal(fleetStarterForm.hidden, true, "#520: the restart must not open the starter more than once");
 
   // AC3: legacy-hybrid choosing a mode and clicking Continue focuses config step heading.
   configFixture = {
@@ -1283,7 +1307,9 @@ try {
     recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false },
   };
   await bootFreshApp();
-  assert.equal(fleetStarterForm.hidden, false, "AC1: Fleet starter opens when applied, ready, and healthy");
+  assert.equal(wizardStarterReopen.hidden, false, "AC1: Fleet starter is available when applied, ready, and healthy");
+  wizardListeners["starterReopen:click"]();
+  assert.equal(fleetStarterForm.hidden, false, "AC1: Fleet starter opens from settings");
 
   const refCountBefore = requests.filter(({ url, method }) => url === "api/fleet-reference" && method === "POST").length;
   generateFleetReference();
