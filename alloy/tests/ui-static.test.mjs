@@ -120,7 +120,10 @@ const notice = {
 };
 const noticeScrolls = [];
 const noticeFocuses = [];
-const runtimeStatus = { textContent: "", hidden: true };
+const runtimeStatusTag = html.match(/<aside\b[^>]*\bid="runtime-status"[^>]*>/)?.[0] ?? "";
+assert.match(runtimeStatusTag, /\brole="status"/, "runtime status must be a live region from page load");
+assert.doesNotMatch(runtimeStatusTag, /\s(?:aria-)?hidden\b/, "empty runtime status must not be hidden at page load");
+const runtimeStatus = { textContent: "", hidden: false };
 const legacyWarning = { hidden: false };
 const fleetReference = { hidden: true };
 const fleetReferenceManifest = { value: "", dataset: { transient: "" } };
@@ -819,7 +822,8 @@ try {
     recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false },
   };
   await bootFreshApp();
-  assert.equal(runtimeStatus.hidden, true, "AC2: healthy applied config must hide runtime status");
+  assert.equal(runtimeStatus.hidden, false, "healthy applied config must leave the empty live region mounted");
+  assert.equal(runtimeStatus.textContent, "", "healthy applied config must not show a runtime warning");
 
   // Save changes; server now returns restart_required: true on reload.
   configFixture = {
@@ -841,7 +845,7 @@ try {
   // After a normal restart, restart_required=false clears the banner.
   configFixture = { ...configFixture, restart_required: false };
   await bootFreshApp();
-  assert.equal(runtimeStatus.hidden, true, "AC2: pending restart notice must clear after a normal restart");
+  assert.equal(runtimeStatus.hidden, false, "clearing the pending restart notice must leave the live region mounted");
   assert.doesNotMatch(runtimeStatus.textContent, /saved changes are not running yet/i, "AC2: pending restart text must clear when restart_required is false");
 
   // AC3: Save & restart keeps buttons disabled and probes until restart_required=false.
@@ -946,8 +950,21 @@ try {
 
   // An unhealthy running Alloy shows component types as text, not markup.
   statusFixture = { alloy_ready: true, alloy_healthy: false, alloy_health_detail: "unhealthy components: loki.write, <prometheus.remote_write>" };
+  let warningText = "";
+  let warningWrites = 0;
+  Object.defineProperty(runtimeStatus, "textContent", {
+    configurable: true,
+    get() { return warningText; },
+    set(value) { warningText = value; warningWrites += 1; },
+  });
   await bootFreshApp();
   assert.match(runtimeStatus.textContent, /unhealthy components: loki\.write, <prometheus\.remote_write>/, "unhealthy banner must show upstream component types as text");
+  assert.equal(warningWrites, 1, "the first warning must write to the existing region once");
+  assert.equal(runtimeStatus.hidden, false, "the first warning must use the mounted region");
+  await runNextFakeTimer();
+  assert.equal(warningWrites, 1, "an unchanged warning must not write to the live region again");
+  delete runtimeStatus.textContent;
+  runtimeStatus.textContent = warningText;
   statusFixture = { ...statusFixture, alloy_health_detail: "  " };
   await runNextFakeTimer();
   assert.equal(runtimeStatus.textContent, "Alloy has started but one or more components are unhealthy.", "empty health detail must show the generic warning");
