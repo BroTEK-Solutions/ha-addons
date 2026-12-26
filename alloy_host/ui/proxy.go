@@ -20,6 +20,8 @@ import (
 
 const maxAlloyHTML = 4 << 20
 
+type alloyProxyBaseKey struct{}
+
 func newAlloyProxy(rawURL string) (http.Handler, error) {
 	return newAlloyProxyWithBudgets(rawURL, 10*time.Second, 30*time.Second)
 }
@@ -52,11 +54,20 @@ func newAlloyProxyWithBudgets(rawURL string, headerBudget, idleBudget time.Durat
 			pr.Out.Host = pr.In.Host
 			// HTML has to be rewritten for Home Assistant's tokenized ingress base.
 			pr.Out.Header.Set("Accept-Encoding", "identity")
+			// Count URL separators below /alloy/. Encoded slashes stay in the
+			// component ID, and the browser never sees any upstream path prefix.
+			depth := strings.Count(pr.In.URL.EscapedPath(), "/") - 2
+			base := "./"
+			if depth > 0 {
+				base = strings.Repeat("../", depth)
+			}
+			pr.Out = pr.Out.WithContext(context.WithValue(pr.Out.Context(), alloyProxyBaseKey{}, base))
 		},
 	}
 	proxy.ModifyResponse = func(response *http.Response) error {
-		if location := response.Header.Get("Location"); strings.HasPrefix(location, "/alloy/") {
-			response.Header.Set("Location", "./"+strings.TrimPrefix(location, "/alloy/"))
+		base := response.Request.Context().Value(alloyProxyBaseKey{}).(string)
+		if location, ok := strings.CutPrefix(response.Header.Get("Location"), "/alloy/"); ok {
+			response.Header.Set("Location", base+location)
 		}
 		if !strings.HasPrefix(response.Header.Get("Content-Type"), "text/html") {
 			return nil
@@ -74,7 +85,7 @@ func newAlloyProxyWithBudgets(rawURL string, headerBudget, idleBudget time.Durat
 		if len(body) > maxAlloyHTML {
 			return fmt.Errorf("Alloy HTML exceeds %d bytes", maxAlloyHTML)
 		}
-		body = bytes.ReplaceAll(body, []byte(`href="/alloy/"`), []byte(`href="./"`))
+		body = bytes.ReplaceAll(body, []byte(`href="/alloy/"`), []byte(`href="`+base+`"`))
 		response.Body = io.NopCloser(bytes.NewReader(body))
 		response.ContentLength = int64(len(body))
 		response.Header.Set("Content-Length", strconv.Itoa(len(body)))
