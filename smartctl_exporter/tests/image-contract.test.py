@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import importlib.util
 import re
 import struct
 import sys
 from pathlib import Path
 from typing import NoReturn
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from tests.apparmor_rules import is_writable_file_rule
-
 APP_DIR = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location(
+    "apparmor_rules", APP_DIR.parent / "tests/apparmor_rules.py"
+)
+assert spec is not None and spec.loader is not None
+rule_checks = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rule_checks)
+
 DOCKERFILE = APP_DIR / "Dockerfile"
 APPARMOR = APP_DIR / "apparmor.txt"
 ICON = APP_DIR / "icon.png"
@@ -144,7 +149,7 @@ def main() -> None:
         fail("AppArmor profile must not grant unrestricted file access")
     require(apparmor, "/{,**} rm,", "AppArmor reads and memory maps must remain broad")
 
-    writable_rules = {rule for rule in rules if is_writable_file_rule(rule)}
+    writable_rules = {rule for rule in rules if rule_checks.is_writable_file_rule(rule)}
     expected_writable = {
         "/etc/services.d/** rwix,",
         "/etc/cont-init.d/** rwix,",

@@ -1,17 +1,17 @@
 """Check the Alloy image and S6 wiring needed by the ingress UI."""
 
+import importlib.util
 import re
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from tests.apparmor_rules import (
-    NON_WRITABLE_RULE_CASES,
-    WRITABLE_RULE_CASES,
-    is_writable_file_rule,
-)
-
 ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location(
+    "apparmor_rules", ROOT.parent / "tests/apparmor_rules.py"
+)
+assert spec is not None and spec.loader is not None
+rule_checks = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rule_checks)
+
 dockerfile = (ROOT / "Dockerfile").read_text()
 alloy_run = (ROOT / "rootfs/etc/s6-overlay/s6-rc.d/alloy/run").read_text()
 init_run = (ROOT / "rootfs/etc/s6-overlay/s6-rc.d/init-alloy/run").read_text()
@@ -96,15 +96,19 @@ checks = {
     "AppArmor keeps reads and memory-mapping broad": "/{,**} rm," in apparmor_rules,
     # The writable set is the point of the profile: everything else is read-only.
     "AppArmor writable-rule parser catches all write and append permission tokens": [
-        rule for rule in WRITABLE_RULE_CASES if not is_writable_file_rule(rule)
+        rule
+        for rule in rule_checks.WRITABLE_RULE_CASES
+        if not rule_checks.is_writable_file_rule(rule)
     ]
     == [],
     "AppArmor writable-rule parser skips read-only and non-file rules": [
-        rule for rule in NON_WRITABLE_RULE_CASES if is_writable_file_rule(rule)
+        rule
+        for rule in rule_checks.NON_WRITABLE_RULE_CASES
+        if rule_checks.is_writable_file_rule(rule)
     ]
     == [],
     "AppArmor writes are confined to App state": {
-        rule for rule in apparmor_rules if is_writable_file_rule(rule)
+        rule for rule in apparmor_rules if rule_checks.is_writable_file_rule(rule)
     }
     == {
         "/etc/services.d/** rwix,",
@@ -190,9 +194,9 @@ checks.update(
         }
         == {rule for rule in apparmor_rules if rule.startswith("capability")},
         "the variant's writable paths match the standard App's": {
-            rule for rule in variant_apparmor_rules if is_writable_file_rule(rule)
+            rule for rule in variant_apparmor_rules if rule_checks.is_writable_file_rule(rule)
         }
-        == {rule for rule in apparmor_rules if is_writable_file_rule(rule)},
+        == {rule for rule in apparmor_rules if rule_checks.is_writable_file_rule(rule)},
     }
 )
 
