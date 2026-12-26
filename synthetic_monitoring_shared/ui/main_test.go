@@ -97,6 +97,33 @@ func TestStatusHandlerHasSecurityHeaders(t *testing.T) {
 	}
 }
 
+func TestStatusPageIdentifiesVariant(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		browser bool
+		label   string
+	}{
+		{"standard", false, "Synthetic Monitoring probe"},
+		{"browser", true, "Synthetic Monitoring browser probe"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := newHandler(optionsFile(t, `{}`), "http://127.0.0.1:1", tc.browser)
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d", recorder.Code)
+			}
+			body := recorder.Body.String()
+			if !strings.Contains(body, "<h1>"+tc.label+"</h1>") {
+				t.Errorf("status page heading missing %q", tc.label)
+			}
+			if !strings.Contains(body, "<title>"+tc.label+" status</title>") {
+				t.Errorf("status page title missing %q", tc.label+" status")
+			}
+		})
+	}
+}
+
 func TestStatusPageHTMLSemanticsAndLiveRegion(t *testing.T) {
 	handler := newHandler(optionsFile(t, `{}`), "http://127.0.0.1:1", false)
 	recorder := httptest.NewRecorder()
