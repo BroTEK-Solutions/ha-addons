@@ -8,6 +8,9 @@ header { display:flex; gap:2rem; justify-content:space-between; align-items:end;
 header h1 { margin:.1rem 0; font-size:2rem; } header p { margin:.25rem 0; } .eyebrow { font-size:.75rem; font-weight:700; letter-spacing:.12em; text-transform:uppercase; }
 nav { display:flex; gap:.5rem; flex-wrap:wrap; } nav a { color:#181818; text-decoration:none; padding:.55rem .8rem; border-radius:999px; background:#ffffff99; } nav a.active { background:#fff; font-weight:700; }
 main { width:min(1100px,calc(100% - 2rem)); margin:1.5rem auto 4rem; }
+.status-page { min-height:100vh; display:flex; flex-direction:column; }
+.status-page main { flex:1; display:flex; flex-direction:column; width:100%; margin:0; }
+.status-page iframe { flex:1; width:100%; border:0; }
 .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:1.25rem; margin:1rem 0; box-shadow:0 2px 8px #00000012; }
 h2 { margin-top:0; } label,summary { font-weight:650; } .help { color:var(--muted); margin:.25rem 0 .55rem; font-size:.9rem; }
 .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; margin-top:1rem; } .field.wide { grid-column:1/-1; }

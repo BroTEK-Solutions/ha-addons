@@ -435,7 +435,7 @@ func TestStaticUIContainsConditionalAccessibleConfiguration(t *testing.T) {
 		"Changes Alloy's own App log verbosity, not the logs sent to Loki.",
 		"Full manual Alloy configuration override",
 		"Break-glass mode replaces every generated pipeline",
-		"href=\"alloy/\"",
+		"href=\"status.html\"",
 	} {
 		if !bytes.Contains([]byte(body), []byte(required)) {
 			t.Errorf("UI missing %q", required)

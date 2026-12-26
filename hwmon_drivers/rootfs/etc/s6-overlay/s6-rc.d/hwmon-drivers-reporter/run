@@ -1,0 +1,30 @@
+#!/usr/bin/with-contenv sh
+# shellcheck shell=sh
+set -eu
+
+# A stand-alone boot has no Supervisor. Inside Home Assistant the reporter
+# waits for its optional MQTT service without holding up the loader.
+if [ -z "${SUPERVISOR_TOKEN:-}" ]; then
+    exec sleep infinity
+fi
+
+REPORTER_MQTT_ENABLED=true
+options=/data/options.json
+if [ -e "$options" ] || [ -L "$options" ]; then
+    # An absent key defaults to true; do not turn a false or invalid value on.
+    REPORTER_MQTT_ENABLED="$(jq -er '
+        if type != "object" then empty
+        elif has("mqtt_enabled") then .mqtt_enabled | select(type == "boolean") | tostring
+        else "true" end
+    ' "$options")" || REPORTER_MQTT_ENABLED=
+fi
+case "$REPORTER_MQTT_ENABLED" in
+    true|false) ;;
+    *)
+        echo 'hwmon-drivers-reporter: invalid MQTT setting; not reporting' >&2
+        exec sleep infinity
+        ;;
+esac
+
+export REPORTER_APP=hwmon_drivers REPORTER_MQTT_ENABLED
+exec /command/s6-setuidgid nobody /usr/bin/ha-reporter
