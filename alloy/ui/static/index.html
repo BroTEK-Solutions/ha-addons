@@ -212,7 +212,7 @@ gcx fleet pipelines create -f home-assistant-fleet-pipeline.yaml</code></pre>
         <label class="switch"><input id="manual_config_enabled" name="manual_config_enabled" type="checkbox"> Full manual Alloy configuration override</label>
         <p class="help">Break-glass mode replaces every generated pipeline with the complete Alloy configuration below. The candidate must pass Alloy validation before it can be saved.</p>
         <div id="manual-config-panel" hidden>
-          <aside>Generated Fleet and Local settings are ignored while this override is enabled. Stored credentials remain available through their documented environment variables. Alloy's startup flags still apply: usage reporting and additional startup flags stay editable under <strong>Advanced &amp; optional configuration options</strong>, and minimum component stability stays on the Home Assistant <strong>Configuration</strong> tab.</aside>
+          <aside>Generated Fleet and Local settings are ignored while this override is enabled. Your configuration can read stored credentials with <code>sys.env()</code>: <code>LOKI_PASSWORD</code>, <code>PROMETHEUS_PASSWORD</code>, <code>TEMPO_PASSWORD</code>, <code>PYROSCOPE_PASSWORD</code> and <code>GCLOUD_RW_API_KEY</code>. Alloy's startup flags still apply: usage reporting and additional startup flags stay editable under <strong>Advanced &amp; optional configuration options</strong>, and minimum component stability stays on the Home Assistant <strong>Configuration</strong> tab.</aside>
           <label for="manual_config">Complete config.alloy contents</label>
           <textarea id="manual_config" name="manual_config" rows="18" spellcheck="false" disabled></textarea>
         </div>

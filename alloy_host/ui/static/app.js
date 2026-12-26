@@ -522,7 +522,13 @@ wizardStarterReopen?.addEventListener("click", () => {
   showWizardStep("starter");
   focusWizardStepHeading("starter");
 });
-manualToggle.addEventListener("change", () => setManualOverride(manualToggle.checked));
+manualToggle.addEventListener("change", () => {
+  setManualOverride(manualToggle.checked);
+  if (!manualToggle.checked && !modeSelect.value) {
+    showWizardStep("mode");
+    focusWizardStepHeading("mode");
+  }
+});
 // A settings edit makes an already generated manifest stale, so it is withdrawn.
 // Editing the manifest itself is transient and must not discard that work.
 function noteFormEdit(event) {
