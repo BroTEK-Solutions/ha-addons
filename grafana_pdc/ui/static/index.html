@@ -27,6 +27,18 @@
   </section>
 
   <section>
+    <h2>PDC egress</h2>
+    <p class="note">
+      These TCP checks show whether this App can reach the signing API and SSH
+      gateway. They do not check authentication or tunnel registration.
+    </p>
+    <table>
+      <thead><tr><th scope="col">Service</th><th scope="col">Result</th><th scope="col">Detail</th></tr></thead>
+      <tbody id="egress"></tbody>
+    </table>
+  </section>
+
+  <section>
     <h2>Destination allowlist</h2>
     <p class="note">
       Each destination is tested with a TCP connection from this App, which is

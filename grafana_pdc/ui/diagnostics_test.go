@@ -70,7 +70,11 @@ func TestStatusHTTPCompletesDuringMultipleEndpointOutages(t *testing.T) {
 	for i := range entries {
 		entries[i] = fmt.Sprintf("endpoint-%02d.invalid:443", i)
 	}
-	encoded, _ := json.Marshal(map[string]any{"allowed_endpoints": entries})
+	encoded, _ := json.Marshal(map[string]any{
+		"allowed_endpoints": entries,
+		"cluster":           "example",
+		"domain":            "example.invalid",
+	})
 	optionsPath := writeOptions(t, string(encoded))
 	handler, err := newHandlerWithDial(optionsPath, agent.URL, dial)
 	if err != nil {

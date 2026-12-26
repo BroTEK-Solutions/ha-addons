@@ -19,7 +19,7 @@ dd { margin: 0; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
 table { border-collapse: collapse; width: 100%; margin-top: .75rem; }
 th, td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid rgba(128,128,128,.35); }
 th { font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; opacity: .7; }
-td:first-child { font-family: ui-monospace, monospace; }
+td:first-child { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
 .empty { opacity: .7; font-style: italic; }
 .footer { font-size: .875rem; opacity: .8; display: flex; gap: .75rem; align-items: center; }
 button { font: inherit; padding: .3rem .75rem; cursor: pointer; }
