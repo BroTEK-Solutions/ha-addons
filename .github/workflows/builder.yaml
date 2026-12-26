@@ -44,7 +44,7 @@ jobs:
           python-version: "3.15"
 
       - name: Set up uv
-        uses: rknightion/.github/.github/actions/setup-uv@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
+        uses: rknightion/.github/.github/actions/setup-uv@28aeb18a5e015f3a2df873d98bcd2e79659a0ee4 # v1.65.3
 
       - name: Sync locked Python tools
         run: uv sync --locked </dev/null
@@ -271,7 +271,7 @@ jobs:
           just-version: '1.60.0'
 
       - name: Set up uv
-        uses: rknightion/.github/.github/actions/setup-uv@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
+        uses: rknightion/.github/.github/actions/setup-uv@28aeb18a5e015f3a2df873d98bcd2e79659a0ee4 # v1.65.3
 
       # Same pair as the Alloy lane, and needed for the same reason: the two
       # Actions cache variables reach `uses:` steps only, and the default docker
@@ -313,7 +313,7 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Set up uv
-        uses: rknightion/.github/.github/actions/setup-uv@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
+        uses: rknightion/.github/.github/actions/setup-uv@28aeb18a5e015f3a2df873d98bcd2e79659a0ee4 # v1.65.3
 
       # A release built without the current stable kernel loads nothing for
       # most users, so a stale list fails here; the scheduled refresh fixes it.
@@ -368,8 +368,9 @@ jobs:
     permissions:
       contents: read
     outputs:
-      changed: ${{ steps.filter.outputs.changed }}
-      changed_apps: ${{ steps.filter.outputs.changed_apps }}
+      build_required: ${{ steps.filter.outputs.build_required }}
+      build_apps: ${{ steps.filter.outputs.build_apps }}
+      publish_apps: ${{ steps.filter.outputs.publish_apps }}
       published: ${{ steps.filter.outputs.published }}
     steps:
       - name: Checkout repository
@@ -407,7 +408,7 @@ jobs:
         uses: home-assistant/actions/helpers/find-addons@86d4564712fa02543c808e3a693dd04f9d3f8361 # commit: 86d4564712fa02543c808e3a693dd04f9d3f8361
 
       - name: Set up uv
-        uses: rknightion/.github/.github/actions/setup-uv@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
+        uses: rknightion/.github/.github/actions/setup-uv@28aeb18a5e015f3a2df873d98bcd2e79659a0ee4 # v1.65.3
 
       - name: Select changed Apps
         id: filter
@@ -440,38 +441,43 @@ jobs:
             done
           fi
 
-          published=false
-          if [[ ${#changed_apps[@]} -gt 0 ]]; then
-            app_matrix=()
-            for app in "${changed_apps[@]}"; do
-              publish=false
-              if [[ "$EVENT_NAME" == "push" && "$TRIGGER_REF" == "refs/heads/main" ]]; then
-                publish=$(uv run --locked python scripts/app_version_changed.py "$BASE_SHA" "$HEAD_SHA" "$app")
-                if [[ "$publish" == "true" ]]; then
-                  published=true
-                fi
-              fi
-              app_matrix+=("$(jq -nc \
-                --arg app "$app" \
-                --argjson publish "$publish" \
-                '{app: $app, publish: $publish}')")
-            done
-            {
-              echo "changed=true"
-              echo "changed_apps=$(jq -nc '$ARGS.positional | map(fromjson)' --args "${app_matrix[@]}")"
-              echo "published=${published}"
-            } >> "$GITHUB_OUTPUT"
-          else
-            {
-              echo "changed=false"
-              echo "published=false"
-            } >> "$GITHUB_OUTPUT"
-          fi
+          build_apps=()
+          publish_apps=()
+          for app in "${changed_apps[@]}"; do
+            publish=false
+            if [[ "$EVENT_NAME" == "push" && "$TRIGGER_REF" == "refs/heads/main" ]]; then
+              publish=$(uv run --locked python scripts/app_version_changed.py "$BASE_SHA" "$HEAD_SHA" "$app")
+            fi
+            if [[ "$publish" == "true" ]]; then
+              publish_apps+=("$app")
+            else
+              build_apps+=("$app")
+            fi
+          done
+          {
+            jq -nr '$ARGS.positional | "build_required=\(length > 0)", "build_apps=\(tojson)"' --args "${build_apps[@]}"
+            jq -nr '$ARGS.positional | "published=\(length > 0)", "publish_apps=\(tojson)"' --args "${publish_apps[@]}"
+          } >> "$GITHUB_OUTPUT"
 
   build-app:
-    name: Build ${{ matrix.app.app }}
+    name: Build ${{ matrix.app }}
     needs: [init, quality, pdc-test, alloy-generator-test, alloy-init-test, synthetic-monitoring-test, hwmon-test, smartctl-test]
-    if: needs.init.outputs.changed == 'true'
+    if: needs.init.outputs.build_required == 'true'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.init.outputs.build_apps) }}
+    uses: ./.github/workflows/build-app.yaml
+    with:
+      app: ${{ matrix.app }}
+      publish: false
+
+  publish-app:
+    name: Publish ${{ matrix.app }}
+    needs: [init, quality, pdc-test, alloy-generator-test, alloy-init-test, synthetic-monitoring-test, hwmon-test, smartctl-test]
+    if: needs.init.outputs.published == 'true'
     permissions:
       contents: read
       id-token: write # Passed to the reusable workflow for Cosign.
@@ -479,11 +485,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: ${{ fromJSON(needs.init.outputs.changed_apps) }}
+        app: ${{ fromJSON(needs.init.outputs.publish_apps) }}
     uses: ./.github/workflows/build-app.yaml
     with:
-      app: ${{ matrix.app.app }}
-      publish: ${{ matrix.app.publish }}
+      app: ${{ matrix.app }}
+      publish: true
 
   security:
     name: Security and workflow lint
@@ -498,7 +504,7 @@ jobs:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
+    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@28aeb18a5e015f3a2df873d98bcd2e79659a0ee4 # v1.65.3
 
   # The Backlog.md board is retired: issues are the queue. A pull request may delete files under
   # backlog/ (or backlog.config.yml) or move them out, never add or change one. Reads the file list
@@ -540,7 +546,7 @@ jobs:
 
   # The branch ruleset requires only this stable check. Keep all test, build,
   # and security results behind it so matrix names can change without weakening
-  # Renovate's merge gate. A skipped build is valid when no App changed.
+  # Renovate's merge gate. Each image job runs only for a non-empty selection.
   ci-success:
     name: ci-success
     needs:
@@ -553,6 +559,7 @@ jobs:
       - hwmon-test
       - smartctl-test
       - build-app
+      - publish-app
       - security
       - privacy-sweep
       - backlog-freeze
@@ -567,18 +574,18 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           if jq -e --arg event "$EVENT_NAME" '
-            . as $jobs |
+            def image_result($required):
+              ($required == "true" and .value.result == "success") or
+              ($required == "false" and .value.result == "skipped");
+            .init.outputs as $selection |
             all(to_entries[];
-              if .key == "build-app" then
-                .value.result == "success" or
-                (.value.result == "skipped" and
-                 $jobs.init.result == "success" and $jobs.init.outputs.changed == "false")
+              if .key == "build-app" then image_result($selection.build_required)
+              elif .key == "publish-app" then image_result($selection.published)
               elif (.key | IN("privacy-sweep", "backlog-freeze")) then
                 .value.result == "success" or
                 ($event != "pull_request" and .value.result == "skipped")
               else .value.result == "success" end
-            ) and (.init.outputs.changed == "true" or .init.outputs.changed == "false")
-              and (.init.outputs.published == "true" or .init.outputs.published == "false")
+            )
           ' <<< "$NEEDS_JSON" >/dev/null; then
             echo "ci-success: every required job passed"
           else
