@@ -29,7 +29,7 @@ class Element {
 
 function loadApp(fetchImpl) {
   const elements = Object.fromEntries(
-    ['agent', 'identity', 'endpoints', 'checked', 'refresh', 'live-status'].map(id => [id, new Element()]),
+    ['agent', 'identity', 'egress', 'endpoints', 'checked', 'refresh', 'live-status'].map(id => [id, new Element()]),
   );
   const context = vm.createContext({
     document: { getElementById: id => elements[id], createElement: () => new Element() },
@@ -85,11 +85,21 @@ fetchImpl = async () => ({
     options_available: true,
     agent_responding: false,
     options: {},
-    endpoints: [{ endpoint: 'db.invalid:443', reachable: false, detail: 'not tested; diagnostic time budget exhausted' }],
+    egress: {
+      signing_api: { endpoint: 'signer.invalid:443', reachable: true, detail: 'TCP connection succeeded' },
+      ssh_gateway: { endpoint: 'gateway.invalid:22', reachable: false, detail: 'hostname does not resolve' },
+    },
+    endpoints: [
+      { endpoint: 'db.invalid:443', reachable: false, detail: 'not tested; diagnostic time budget exhausted' },
+      { endpoint: 'missing.invalid:443', reachable: false, detail: 'hostname does not resolve' },
+    ],
     checked_at: '2026-01-01T12:02:00Z',
   }),
 });
 await elements.refresh.click();
+assert.match(elements.egress.text, /signer\.invalid:443 Reachable/);
+assert.match(elements.egress.text, /gateway\.invalid:22 Not reachable/);
+assert.equal(elements.egress.children[1].children[2].textContent, elements.endpoints.children[1].children[2].textContent);
 assert.match(elements.endpoints.text, /Not tested/);
 assert.match(elements['live-status'].textContent, /Agent is not responding/);
 assert.ok(elements['live-status'].textContent.includes(elements.checked.textContent));
@@ -100,6 +110,8 @@ assert.equal(elements['live-status'].textContent, 'Could not read status');
 assert.match(elements.agent.textContent, /Could not read status: HTTP 502/);
 assert.match(elements.identity.text, /Unavailable/);
 assert.match(elements.endpoints.text, /Reachability is unknown/);
+assert.match(elements.egress.text, /Reachability is unknown/);
+assert.doesNotMatch(elements.egress.text, /signer\.invalid|gateway\.invalid/);
 
 const failedLoad = loadApp(async () => { throw new Error('network down'); });
 await flush();
