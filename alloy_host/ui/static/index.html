@@ -49,7 +49,7 @@
       <section class="card wizard-heading" data-wizard-step="config" hidden>
         <p class="eyebrow">Step 2</p>
         <h2 tabindex="-1">Configure and validate Alloy</h2>
-        <p class="help">Enter the settings for the selected mode. Save &amp; restart validates the configuration before applying it.</p>
+        <p class="help">Enter the settings for the selected mode. Save &amp; apply validates the configuration and reloads Alloy, restarting the App if needed.</p>
         <button type="button" id="wizard-mode-back">Change operation mode</button>
       </section>
 
@@ -208,6 +208,18 @@ gcx fleet pipelines create -f home-assistant-fleet-pipeline.yaml</code></pre>
         </details>
       </section>
 
+      <section class="card" data-mode="local fleet manual" data-wizard-step="config" hidden>
+        <h2>Generated configuration</h2>
+        <p class="help">Preview the last saved Fleet or Local settings without the manual override. Unsaved changes are not included.</p>
+        <button type="button" id="preview-config">Preview saved settings</button>
+        <div id="config-preview" hidden>
+          <label for="preview-text">Generated config.alloy</label>
+          <textarea id="preview-text" rows="18" readonly spellcheck="false"></textarea>
+          <button type="button" id="seed-manual">Use preview as manual override</button>
+          <p class="help">This fills an empty manual editor and turns on the override. It does not save.</p>
+        </div>
+      </section>
+
       <section class="card break-glass" data-mode="local" data-manual-control data-wizard-step="config" hidden>
         <label class="switch"><input id="manual_config_enabled" name="manual_config_enabled" type="checkbox"> Full manual Alloy configuration override</label>
         <p class="help">Break-glass mode replaces every generated pipeline with the complete Alloy configuration below. The candidate must pass Alloy validation before it can be saved.</p>
@@ -221,7 +233,7 @@ gcx fleet pipelines create -f home-assistant-fleet-pipeline.yaml</code></pre>
       <footer class="actions" data-wizard-step="config" hidden>
         <button type="button" id="test-connections" data-mode="local fleet" hidden>Test connections</button>
         <button type="submit">Save</button>
-        <button type="button" id="save-restart" class="primary">Save &amp; restart</button>
+        <button type="button" id="save-restart" class="primary">Save &amp; apply</button>
       </footer>
     </form>
   </main>

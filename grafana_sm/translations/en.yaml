@@ -29,7 +29,7 @@ configuration:
     name: Allow k6 targets in 10.0.0.0/8
     description: >-
       Disables the agent's default k6 block on `10.0.0.0/8`. Enable only when
-      scripted, MultiHTTP or browser checks must reach that private range and
+      scripted or MultiHTTP checks must reach that private range and
       Grafana administrators are trusted to assign those checks.
   disable_usage_reports:
     name: Disable anonymous usage reports

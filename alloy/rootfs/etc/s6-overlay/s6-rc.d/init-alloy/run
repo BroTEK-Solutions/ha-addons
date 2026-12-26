@@ -106,6 +106,8 @@ safe_mode="${SAFE_MODE_OVERRIDE:-}"
 if [ -z "${safe_mode}" ]; then
     if bashio::config.true 'safe_mode'; then safe_mode=true; else safe_mode=false; fi
 fi
+runtime_marker="${CONFIG_DIR}/.startup"
+rm -f "${runtime_marker}"
 if [ "${safe_mode}" = true ]; then
     bashio::log.warning "Safe mode is enabled; persisted Alloy settings are ignored."
     printf '%s\n' 'logging { level = "info" }' >"${CONFIG_FILE}"
@@ -175,6 +177,34 @@ if [ "${settings_expected}" != "${settings_read}" ]; then
 fi
 unset settings_key settings_value settings_expected settings_read
 
+# Read an option, falling back to $2 when it is unset, null or empty.
+config_or() {
+    if settings_has_value "${1}"; then
+        settings_get "${1}"
+    else
+        printf '%s' "${2:-}"
+    fi
+}
+INSTANCE_NAME=$(config_or instance_name homeassistant)
+
+# Compare the inputs consumed by alloy/run, not just the most recent UI save.
+# The UI also runs this script in a private directory to render saved settings.
+# Missing native options or a failed fingerprint must force a full restart.
+options_file="${OPTIONS_FILE:-/data/options.json}"
+if [ -r "${options_file}" ]; then
+    (
+        set -o pipefail
+        umask 077
+        jq -ce --arg instance "${INSTANCE_NAME}" --slurpfile native "${options_file}" --argjson secrets "${SETTINGS_SECRET_KEYS}" '
+            select(($native | length) == 1 and ($native[0] | type) == "object" and ($native[0].safe_mode != true))
+            | [$instance,
+               (.alloy_additional_args // ""), (.alloy_disable_telemetry != false),
+               ($native[0].alloy_stability_level // "generally-available"),
+               (. as $settings | $secrets[] | $settings[.] // "")]' "${SETTINGS_FILE}" \
+            | sha256sum >"${runtime_marker}"
+    ) || rm -f "${runtime_marker}"
+fi
+
 # The supported break-glass full configuration is stored through ingress. It
 # replaces generated pipelines while keeping secrets available through env.
 MANUAL_CONFIG=$(settings_get manual_config)
@@ -188,18 +218,6 @@ if [ "${MANUAL_CONFIG_ENABLED}" = true ] && [ -n "${MANUAL_CONFIG}" ]; then
     exit 0
 fi
 
-# Read an option, falling back to $2 when it is unset, null or empty.
-# bashio::config.has_value is what distinguishes those three from a real value -
-# hand-rolling that check with jq is how the loki_url default ended up making a
-# supposedly optional option mandatory.
-config_or() {
-    if settings_has_value "${1}"; then
-        settings_get "${1}"
-    else
-        printf '%s' "${2:-}"
-    fi
-}
-
 # Passwords are deliberately NOT read here - they are exported by the alloy
 # service and referenced from the generated config via sys.env(). SETTINGS_CACHE
 # holds only a presence marker for them, never the value.
@@ -212,7 +230,6 @@ LOGS_EXCLUDE_ADDONS=$(config_or logs_exclude_addons alloy)
 LOGS_MAX_AGE=$(config_or logs_max_age 24h)
 PROMETHEUS_URL=$(config_or prometheus_url)
 PROMETHEUS_USERNAME=$(config_or prometheus_username)
-INSTANCE_NAME=$(config_or instance_name homeassistant)
 METRICS_SCRAPE_INTERVAL=$(config_or metrics_scrape_interval 60s)
 HOST_METRICS=$(config_or host_metrics true)
 HOMEASSISTANT_METRICS=$(config_or homeassistant_metrics false)

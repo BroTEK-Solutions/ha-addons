@@ -215,10 +215,46 @@ else
     echo "PASS: s6 starts every Alloy service with read-only service definitions"
 fi
 
-echo "== crash-loop backoff and prompt stop in a real s6 container =="
 docker rm -f "${CONTAINER}" >/dev/null
 printf '%s' '{"safe_mode":false,"ui_log_level":"info","alloy_stability_level":"generally-available"}' \
     >"${tmp}/cache/addons.self.options.config.cache"
+if [ -n "${APPARMOR_PROFILE}" ]; then
+    echo "== apply live debugging through the confined ingress service =="
+    # Normal startup needs both Supervisor's cached options and the native
+    # options file. Keep self-monitoring traffic on the container loopback.
+    mkdir "${tmp}/reload-data"
+    cp "${tmp}/cache/addons.self.options.config.cache" "${tmp}/reload-data/options.json"
+    printf '%s' '{"schema_version":2,"operation_mode":"local","prometheus_url":"http://127.0.0.1:1/write","host_metrics":false,"alloy_metrics":true,"live_debugging":false}' \
+        >"${tmp}/reload-data/settings.json"
+    docker create --name "${CONTAINER}" --entrypoint /init \
+        -e SUPERVISOR_TOKEN=smoke -e CACHE_DIR=/tmp/bashio-cache -e INGRESS_SOURCE_IP=127.0.0.1 \
+        -v "${tmp}/cache:/tmp/bashio-cache" "${startup_args[@]}" "${IMAGE}" >/dev/null
+    docker cp "${tmp}/reload-data" "${CONTAINER}:/data"
+    docker start "${CONTAINER}" >/dev/null
+    docker exec "${CONTAINER}" curl -fsS --retry 15 --retry-connrefused --retry-delay 1 \
+        http://127.0.0.1:8099/api/config | jq -e '.options.live_debugging == false' >/dev/null
+    docker exec "${CONTAINER}" curl -fsS --retry 15 --retry-connrefused --retry-delay 1 \
+        http://127.0.0.1:12345/-/ready >/dev/null
+    alloy_pid="$(docker exec "${CONTAINER}" /command/s6-svstat -o pid /run/service/alloy)"
+    test "${alloy_pid}" -gt 0
+    docker exec "${CONTAINER}" curl -fsS -H 'Content-Type: application/json' \
+        --data '{"options":{"operation_mode":"local","live_debugging":true}}' \
+        http://127.0.0.1:8099/api/config | jq -e '.ok' >/dev/null
+    apply_status="$(docker exec "${CONTAINER}" curl -fsS -o /dev/null -w '%{http_code}' \
+        -X POST http://127.0.0.1:8099/api/apply)"
+    test "${apply_status}" = 200
+    docker exec "${CONTAINER}" curl -fsS http://127.0.0.1:8099/api/config \
+        | jq -e '.options.live_debugging == true and .restart_required == false' >/dev/null
+    docker exec "${CONTAINER}" grep -A1 -F 'livedebugging {' /etc/alloy/config.alloy | grep -F 'enabled = true' >/dev/null
+    docker logs "${CONTAINER}" >"${tmp}/reload.log" 2>&1
+    grep -qF 'msg="config reloaded"' "${tmp}/reload.log"
+    docker exec "${CONTAINER}" curl -fsS http://127.0.0.1:12345/-/ready >/dev/null
+    test "$(docker exec "${CONTAINER}" /command/s6-svstat -o pid /run/service/alloy)" = "${alloy_pid}"
+    echo "PASS: confined ingress enabled live debugging without replacing Alloy"
+    docker rm -f "${CONTAINER}" >/dev/null
+fi
+
+echo "== crash-loop backoff and prompt stop in a real s6 container =="
 mkdir -p "${tmp}/crash-data"
 chmod 0700 "${tmp}/crash-data"
 printf '%s' '{"schema_version":2,"manual_config_enabled":true,"manual_config":"not valid alloy syntax"}' \

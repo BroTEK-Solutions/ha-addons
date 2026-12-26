@@ -16,6 +16,8 @@ const modeSelect = {
   set disabled(value) { modeChoices.forEach((choice) => { choice.disabled = value; }); },
 };
 const legacyWarning = document.querySelector("#legacy-warning");
+const previewPanel = document.querySelector("#config-preview");
+const previewText = document.querySelector("#preview-text");
 const manualToggle = document.querySelector("#manual_config_enabled");
 const manualPanel = document.querySelector("#manual-config-panel");
 const fleetReference = document.querySelector("#fleet-reference");
@@ -68,7 +70,7 @@ function setNotice(message, kind = "", { focus = false } = {}) {
 
 function renderRuntimeStatus() {
   const messages = restartRequired
-    ? ["Saved changes are not running yet. Save & restart or restart the App to apply them.", ...lastStatusMessages]
+    ? ["Saved changes are not running yet. Choose Save & apply or restart the App.", ...lastStatusMessages]
     : lastStatusMessages;
   const text = messages.join(" ");
   if (runtimeStatus.textContent !== text) {
@@ -414,6 +416,8 @@ async function save(restart) {
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.message || "Could not save configuration");
+    previewPanel.hidden = true;
+    previewText.value = "";
     configApplied = false;
     fleetConfigApplied = false;
     restartRequired = true;
@@ -421,17 +425,23 @@ async function save(restart) {
     renderRuntimeStatus();
     updateFleetStarterVisibility();
     if (restart) {
-      setNotice("Configuration saved. Restarting Alloy; this page will briefly disconnect.", "success");
+      setNotice("Configuration saved. Applying changes…", "success");
       let restartResponse;
       let observedOutage = false;
       try {
-        restartResponse = await fetch("api/restart", { method: "POST", headers: { Accept: "application/json" } });
+        restartResponse = await fetch("api/apply", { method: "POST", headers: { Accept: "application/json" } });
       } catch {
         // Supervisor can terminate this add-on before the browser receives the
         // queued-restart response. Reconnect to establish the actual outcome.
         observedOutage = true;
       }
       if (restartResponse) {
+        if (restartResponse.status === 200) {
+          openStarterAfterRestart = openFleetStarter;
+          await loadConfig({ quiet: true });
+          setNotice("Alloy configuration reloaded without restarting.", "success");
+          return true;
+        }
         const rejection = await restartRejection(restartResponse);
         if (rejection) throw new Error(rejection);
         if (!restartResponse.ok) observedOutage = true;
@@ -489,7 +499,7 @@ async function testConnections() {
 
 async function generateFleetReference() {
   if (configDirty || !configApplied) {
-    setNotice("Save & restart to apply these settings before generating the Fleet starter pipeline.", "error", { focus: true });
+    setNotice("Choose Save & apply before generating the Fleet starter pipeline.", "error", { focus: true });
     return;
   }
   setNotice("Generating Fleet starter pipeline\u2026");
@@ -567,6 +577,37 @@ wizardStarterReopen?.addEventListener("click", () => {
   if (!fleetStarterAvailable() || configDirty) return;
   showWizardStep("starter");
   focusWizardStepHeading("starter");
+});
+document.querySelector("#preview-config").addEventListener("click", async () => {
+  previewPanel.hidden = true;
+  setButtonsDisabled(true);
+  setNotice("Generating preview…");
+  try {
+    const response = await fetch("api/preview", { cache: "no-store", headers: { Accept: "application/json" } });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.message || "Could not preview saved settings");
+    previewText.value = data.config;
+    previewPanel.hidden = false;
+    setNotice("");
+  } catch (error) {
+    setNotice(error.message, "error", { focus: true });
+  } finally {
+    setButtonsDisabled(false);
+  }
+});
+document.querySelector("#seed-manual").addEventListener("click", () => {
+  const editor = form.elements.namedItem("manual_config");
+  if (previewPanel.hidden || !previewText.value) return;
+  if (editor.value !== "") {
+    setNotice("The manual editor already contains text. Clear it first to use the preview.", "error", { focus: true });
+    return;
+  }
+  manualToggle.checked = true;
+  setManualOverride(true);
+  editor.value = previewText.value;
+  noteFormEdit();
+  setNotice("Manual override filled. Review it before saving.");
+  editor.focus();
 });
 manualToggle.addEventListener("change", () => {
   setManualOverride(manualToggle.checked);

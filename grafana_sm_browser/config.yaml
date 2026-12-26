@@ -21,7 +21,7 @@ tmpfs: true
 ingress: true
 ingress_port: 4051
 panel_icon: mdi:radar
-panel_title: Probe status
+panel_title: SM browser probe
 options:
   mqtt_enabled: true
   log_level: info
