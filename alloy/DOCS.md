@@ -64,9 +64,10 @@ Its telemetry destinations are used only to render one Fleet `Pipeline`
 manifest; they do not configure local Alloy pipelines or persist as local
 settings.
 
-Save and restart with the Fleet settings. The UI waits until the saved
-configuration is applied and Alloy is ready and healthy before offering the
-starter step, and Fleet settings lets you reopen it without reloading while that applied configuration stays healthy and unedited.
+After **Save & restart** in the wizard, the UI opens the starter once the
+saved Fleet configuration is applied and Alloy is ready and healthy. On an
+ordinary visit, the UI stays on Fleet settings. Choose **Open Fleet starter
+pipeline** there while the applied configuration is healthy and unedited.
 
 **No telemetry destination has to be configured.** Select the signals you want
 and choose **Generate Fleet pipeline manifest**. Every endpoint or tenant ID
@@ -248,8 +249,10 @@ form cannot express. Enable it under **Advanced & optional configuration
 options** and paste the complete `config.alloy` contents. The Web UI runs the
 same Alloy binary shipped in the App to validate the candidate before it writes
 anything. Generated Fleet and Local pipeline settings are ignored while the
-override is enabled, but stored secrets remain available through their
-documented environment variables.
+override is enabled. Your manual configuration can read stored credentials
+with `sys.env()`: `LOKI_PASSWORD` for logs, `PROMETHEUS_PASSWORD` for metrics,
+`TEMPO_PASSWORD` for traces, `PYROSCOPE_PASSWORD` for profiles and
+`GCLOUD_RW_API_KEY` for the shared Grafana Cloud key.
 
 Alloy's **startup flags still apply** under the override, because the App still
 starts the collector - only the configuration comes from you. **Disable Alloy
