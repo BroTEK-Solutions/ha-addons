@@ -200,7 +200,10 @@ function refreshWizardVisibility() {
       }
     }
     section.hidden = !active;
-    section.querySelectorAll("input,select,textarea").forEach((field) => { field.disabled = !active; });
+    section.querySelectorAll("input,select,textarea").forEach((field) => {
+      const emptySecretClear = field.dataset?.clearSecret !== undefined && field.dataset.configured !== "true";
+      field.disabled = !active || emptySecretClear;
+    });
   });
 }
 
@@ -253,9 +256,11 @@ async function loadConfig({ quiet = false } = {}) {
     const configured = Boolean(data.secrets[field.name]);
     field.value = "";
     const clear = form.querySelector(`[data-clear-secret="${field.name}"]`);
-    if (clear) clear.checked = false;
+    if (clear) {
+      clear.checked = false;
+      clear.dataset.configured = String(configured);
+    }
     field.placeholder = configured ? "Configured — leave blank to keep" : "Not configured";
-    field.dataset.configured = String(configured);
   });
   setMode(modeSelect.value);
   setManualOverride(manualToggle.checked);
@@ -281,8 +286,8 @@ function serialize() {
   });
   form.querySelectorAll("[data-secret]:not([disabled])").forEach((field) => {
     const clear = form.querySelector(`[data-clear-secret="${field.name}"]`);
-    if (clear?.checked) secrets[field.name] = "";
-    else if (field.value) secrets[field.name] = field.value;
+    if (field.value) secrets[field.name] = field.value;
+    else if (clear?.checked && !clear.disabled) secrets[field.name] = "";
   });
   if (!manualToggle.checked && modeSelect.value) options.operation_mode = modeSelect.value;
   options.manual_config_enabled = manualToggle.checked;
