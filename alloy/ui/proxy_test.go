@@ -41,6 +41,89 @@ func TestAlloyProxyMakesHTMLBaseIngressRelative(t *testing.T) {
 	}
 }
 
+func TestAlloyProxyResolvesDeepLinkNavigation(t *testing.T) {
+	const component = "/alloy/component/custom.module/nested%2Fid%20%26%22%3C"
+	const query = "?filter=a%2Bb&empty=&q=1%202"
+	const api = "/alloy/api/v0/web/components/custom.module/nested%2Fid"
+	const document = `<!doctype html><html><head><base href="/alloy/" /></head><body>` +
+		`<a href="graph">Graph</a><a href="./api/v0/web/components/custom.module/nested%2Fid?filter=a%2Bb&amp;empty=&amp;q=1%202">Details</a></body></html>`
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Test-Request-URI", r.RequestURI)
+		switch r.URL.EscapedPath() {
+		case component, component + "/":
+			if r.URL.Query().Has("redirect") {
+				w.Header().Set("Location", api+query+"#details")
+				w.WriteHeader(http.StatusFound)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = io.WriteString(w, document)
+		default:
+			_, _ = io.WriteString(w, r.RequestURI)
+		}
+	}))
+	defer upstream.Close()
+
+	app, err := newAppHandler(&fakeStore{}, fakeValidator{}, &fakeSupervisor{}, upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, prefix, path string
+		app                http.Handler
+	}{
+		{"root", "", component, app},
+		{"ingress", "/api/hassio_ingress/test-session", component + "/", http.StripPrefix("/api/hassio_ingress/test-session", app)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const origin = "https://ingress.example.test"
+			get := func(target string) *httptest.ResponseRecorder {
+				w := httptest.NewRecorder()
+				tc.app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
+				return w
+			}
+			pageURL := origin + tc.prefix + tc.path
+			response := get(pageURL + query)
+			if got := response.Header().Get("X-Test-Request-URI"); response.Code != http.StatusOK || got != tc.path+query {
+				t.Fatalf("deep link status = %d, upstream URI = %q, want 200 and %q", response.Code, got, tc.path+query)
+			}
+			body := response.Body.String()
+			base := ingressLink(t, pageURL+query, body, `<base href="([^"]+)"`)
+			if want := origin + tc.prefix + "/alloy/"; base != want {
+				t.Errorf("deep link base = %q, want %q", base, want)
+			}
+			for _, link := range []struct{ label, uri string }{{"Graph", "/alloy/graph"}, {"Details", api + query}} {
+				target := ingressLink(t, base, body, `<a href="([^"]+)">`+link.label+`</a>`)
+				if want := origin + tc.prefix + link.uri; target != want {
+					t.Errorf("%s link = %q, want %q", link.label, target, want)
+					continue
+				}
+				followed := get(target)
+				if followed.Code != http.StatusOK || followed.Body.String() != link.uri {
+					t.Errorf("%s link response = %d %q, want 200 %q", link.label, followed.Code, followed.Body.String(), link.uri)
+				}
+			}
+
+			redirectURL := pageURL + "?redirect=1"
+			redirect := get(redirectURL)
+			if redirect.Code != http.StatusFound {
+				t.Fatalf("redirect = %d, want 302", redirect.Code)
+			}
+			page, err := url.Parse(redirectURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			location, err := page.Parse(redirect.Header().Get("Location"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := origin + tc.prefix + api + query + "#details"; location.String() != want {
+				t.Errorf("deep link redirect = %q, want %q", location, want)
+			}
+		})
+	}
+}
+
 func TestAlloyProxyPreservesPrefixedPath(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, r.URL.Path)
