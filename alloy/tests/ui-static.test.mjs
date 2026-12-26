@@ -944,6 +944,14 @@ try {
   assert.equal(saveButton.disabled, false, "AC4: refused restart must unlock Save immediately");
   assert.equal(fakeTimers.size, 0, "AC4: refused restart must not leave probe timers scheduled");
 
+  // An unhealthy running Alloy shows component types as text, not markup.
+  statusFixture = { alloy_ready: true, alloy_healthy: false, alloy_health_detail: "unhealthy components: loki.write, <prometheus.remote_write>" };
+  await bootFreshApp();
+  assert.match(runtimeStatus.textContent, /unhealthy components: loki\.write, <prometheus\.remote_write>/, "unhealthy banner must show upstream component types as text");
+  statusFixture = { ...statusFixture, alloy_health_detail: "  " };
+  await runNextFakeTimer();
+  assert.equal(runtimeStatus.textContent, "Alloy has started but one or more components are unhealthy.", "empty health detail must show the generic warning");
+
   // AC5: Not-ready status re-polls in local, Fleet, legacy-hybrid, manual override and safe mode,
   // never discards unsaved edits, and rewrites #runtime-status only when text changes.
   const ac5Modes = [

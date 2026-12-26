@@ -149,35 +149,59 @@ func TestStatusAPIReportsRecoveryStateWhenAlloyIsUnavailable(t *testing.T) {
 }
 
 func TestStatusAPIReportsComponentHealthSeparatelyFromReadiness(t *testing.T) {
-	alloy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/-/ready":
-			w.WriteHeader(http.StatusOK)
-		case "/-/healthy":
-			w.WriteHeader(http.StatusOK)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer alloy.Close()
-	handler, err := newAppHandler(&fakeStore{settings: map[string]any{}}, fakeValidator{}, &fakeSupervisor{}, alloy.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/status", nil))
-	if response.Code != http.StatusOK {
-		t.Fatalf("GET /api/status = %d %s", response.Code, response.Body.String())
-	}
-	var status struct {
-		AlloyReady   bool `json:"alloy_ready"`
-		AlloyHealthy bool `json:"alloy_healthy"`
-	}
-	if err := json.Unmarshal(response.Body.Bytes(), &status); err != nil {
-		t.Fatal(err)
-	}
-	if !status.AlloyReady || !status.AlloyHealthy {
-		t.Fatalf("status = %#v, want ready and healthy", status)
+	const unhealthy = "unhealthy components: prometheus.remote_write, loki.write"
+	longBody := "unhealthy components: " + strings.Repeat("loki.write, ", 100)
+	for _, tt := range []struct {
+		name         string
+		healthStatus int
+		healthBody   string
+		wantDetail   string
+	}{
+		{"healthy", http.StatusOK, "All Alloy components are healthy.", ""},
+		{"unhealthy", http.StatusInternalServerError, unhealthy, unhealthy},
+		{"truncated", http.StatusInternalServerError, longBody, longBody[:1024]},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			alloy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/-/ready":
+					w.WriteHeader(http.StatusOK)
+				case "/-/healthy":
+					w.WriteHeader(tt.healthStatus)
+					_, _ = io.WriteString(w, tt.healthBody)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer alloy.Close()
+			handler, err := newAppHandler(&fakeStore{}, fakeValidator{}, &fakeSupervisor{}, alloy.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/status", nil))
+			if response.Code != http.StatusOK {
+				t.Fatalf("GET /api/status = %d %s", response.Code, response.Body.String())
+			}
+			var status struct {
+				AlloyReady        bool    `json:"alloy_ready"`
+				AlloyHealthy      bool    `json:"alloy_healthy"`
+				AlloyHealthDetail *string `json:"alloy_health_detail"`
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &status); err != nil {
+				t.Fatal(err)
+			}
+			if !status.AlloyReady || status.AlloyHealthy != (tt.healthStatus == http.StatusOK) {
+				t.Fatalf("status = %#v, want ready regardless of health", status)
+			}
+			if tt.wantDetail == "" {
+				if status.AlloyHealthDetail != nil {
+					t.Fatal("healthy status must omit alloy_health_detail")
+				}
+			} else if status.AlloyHealthDetail == nil || *status.AlloyHealthDetail != tt.wantDetail {
+				t.Fatalf("alloy_health_detail missing or incorrect; want first %d bytes of unhealthy response", len(tt.wantDetail))
+			}
+		})
 	}
 }
 
