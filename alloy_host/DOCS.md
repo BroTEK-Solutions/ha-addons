@@ -88,6 +88,20 @@ These controls stay on the Home Assistant Configuration tab so they remain
 reachable even when Alloy or its Web UI will not start. Saving pipeline settings
 in the Web UI does not change them.
 
+## Test destination connections before saving
+
+Use **Test connections** in Fleet or Local settings to check the configured
+remote destinations without saving, restarting, registering a collector or
+sending telemetry. A blank token field keeps the stored token for the test,
+unless you clear it or the App is in Safe mode. The test sends credentials only
+to the destination you entered, so check the URL before testing.
+
+A rejected username or token, an unreachable endpoint and an inconclusive
+response are reported separately. Some services reject a request without
+telemetry before checking credentials. A test does not guarantee that a
+pipeline can send data. It does not inspect manual or Fleet-delivered
+pipelines, or check local scrape targets.
+
 ## Choose one operation mode
 
 ### Fleet Management

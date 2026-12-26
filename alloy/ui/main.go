@@ -180,6 +180,9 @@ func newAppHandlerWithReferences(store settingsStore, validator candidateValidat
 			writeError(w, http.StatusMethodNotAllowed, errors.New("method not allowed"))
 		}
 	})
+	mux.HandleFunc("/api/test-connections", func(w http.ResponseWriter, r *http.Request) {
+		testConnections(w, r, store)
+	})
 	mux.HandleFunc("/api/recover", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")

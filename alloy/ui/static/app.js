@@ -4,6 +4,7 @@ const runtimeStatus = document.querySelector("#runtime-status");
 const settingsRecovery = document.querySelector("#settings-recovery");
 const confirmSettingsRecovery = document.querySelector("#confirm-settings-recovery");
 const recoverSettingsButton = document.querySelector("#recover-settings");
+const testConnectionsButton = document.querySelector("#test-connections");
 const discoveredModeChoices = Array.from(document.querySelectorAll('input[name="operation_mode"]'));
 const modeChoices = discoveredModeChoices.length > 0 ? discoveredModeChoices : [document.querySelector("#operation_mode")];
 const modeSelect = {
@@ -452,6 +453,40 @@ async function save(restart) {
   }
 }
 
+async function testConnections() {
+  if (restarting || testConnectionsButton.disabled || !reportSavedFormValidity()) return;
+  const payload = serialize();
+  if (payload.options.manual_config_enabled) {
+    setNotice("Connection tests are only available for Fleet and Local destination settings.", "error", { focus: true });
+    return;
+  }
+  setNotice("Testing connections…");
+  setButtonsDisabled(true);
+  try {
+    const response = await fetch("api/test-connections", {
+      method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) throw new Error();
+    const results = await response.json();
+    const names = new Map([["fleet", "Fleet"], ["prometheus", "Prometheus"], ["loki", "Loki"], ["tempo", "Tempo"], ["pyroscope", "Pyroscope"]]);
+    const messages = new Map([
+      ["ok", "connection accepted"], ["bad_credentials", "check the username and token"],
+      ["unreachable", "could not connect"], ["invalid_url", "check the endpoint URL"],
+      ["inconclusive", "endpoint responded, but credentials could not be confirmed"],
+    ]);
+    const summary = results.map(({ destination, status }) =>
+      `${names.get(destination) ?? "Destination"}: ${messages.get(status) ?? "test inconclusive"}.`,
+    ).join(" ");
+    const safeModeNote = safeMode ? " Safe mode does not use stored credentials for tests." : "";
+    setNotice((summary || "Enter a destination URL to test its connection.") + safeModeNote);
+  } catch {
+    setNotice("Could not test connections. Check the selected mode and destination settings.", "error", { focus: true });
+  } finally {
+    setButtonsDisabled(false);
+  }
+}
+
 async function generateFleetReference() {
   if (configDirty || !configApplied) {
     setNotice("Save & restart to apply these settings before generating the Fleet starter pipeline.", "error", { focus: true });
@@ -554,6 +589,7 @@ form.addEventListener("input", noteFormEdit);
 form.addEventListener("change", noteFormEdit);
 form.addEventListener("submit", (event) => { event.preventDefault(); void save(false); });
 document.querySelector("#save-restart").addEventListener("click", () => { void save(true); });
+testConnectionsButton.addEventListener("click", () => { void testConnections(); });
 document.querySelector("#generate-fleet-reference").addEventListener("click", () => { void generateFleetReference(); });
 document.querySelector("#download-fleet-reference").addEventListener("click", downloadFleetReference);
 confirmSettingsRecovery.addEventListener("change", () => {

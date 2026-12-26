@@ -22,7 +22,8 @@ type fakeStore struct {
 	saves    int
 }
 
-func (f *fakeStore) Load(context.Context) (map[string]any, error) { return f.settings, nil }
+func (f *fakeStore) Load(context.Context) (map[string]any, error)         { return f.settings, nil }
+func (f *fakeStore) LoadSnapshot(context.Context) (map[string]any, error) { return f.settings, nil }
 func (f *fakeStore) Save(settings map[string]any) error {
 	f.saved = settings
 	f.settings = settings

@@ -242,6 +242,7 @@ const fleetStarterForm = {
   querySelectorAll() { return allStarterFields; },
 };
 const saveButton = { type: "submit", disabled: false };
+const testConnectionsButton = { type: "button", disabled: false, addEventListener(_event, listener) { this.click = listener; } };
 const requests = [];
 let saveAndRestart;
 const saveRestartButton = { disabled: false, addEventListener(_event, listener) { saveAndRestart = listener; } };
@@ -302,6 +303,7 @@ globalThis.document = {
     if (selector === "#generate-fleet-reference") return fleetReferenceButton;
     if (selector === "#download-fleet-reference") return downloadButton;
     if (selector === "#save-restart") return saveRestartButton;
+    if (selector === "#test-connections") return testConnectionsButton;
     if (selector === "#wizard-mode-next") return wizardModeNext;
     if (selector === "#wizard-mode-back") return wizardModeBack;
     if (selector === "#wizard-starter-back") return wizardStarterBack;
@@ -317,6 +319,7 @@ globalThis.document = {
       return [
         saveButton,
         saveRestartButton,
+        testConnectionsButton,
         recoverSettingsButton,
         wizardModeNext,
         wizardModeBack,
@@ -431,6 +434,9 @@ globalThis.fetch = async (url, options = {}) => {
       }
       if (url === "api/config" && options.method === "POST") {
         return { ok: true, message: "saved" };
+      }
+      if (url === "api/test-connections" && options.method === "POST") {
+        return [{ destination: "loki", status: "bad_credentials" }, { destination: "tempo", status: "ok" }];
       }
       if (configFixture) return configFixture;
       return {
@@ -824,6 +830,22 @@ try {
   await bootFreshApp();
   assert.equal(runtimeStatus.hidden, false, "healthy applied config must leave the empty live region mounted");
   assert.equal(runtimeStatus.textContent, "", "healthy applied config must not show a runtime warning");
+
+  // An explicit connection test uses the unsaved form without saving or reloading it.
+  const beforeConnectionTest = requests.length;
+  secretField.value = "candidate-token";
+  testConnectionsButton.click();
+  await settle();
+  const [connectionRequest] = requests.slice(beforeConnectionTest);
+  assert.equal(requests.length, beforeConnectionTest + 1, "connection testing must neither save nor restart");
+  assert.equal(connectionRequest.url, "api/test-connections");
+  assert.equal(connectionRequest.method, "POST");
+  assert.equal(JSON.parse(connectionRequest.body).options.operation_mode, "local");
+  assert.equal(JSON.parse(connectionRequest.body).secrets.loki_password, "candidate-token");
+  assert.equal(secretField.value, "candidate-token", "connection testing must preserve unsaved edits");
+  assert.match(notice.textContent, /Loki: check the username and token\. Tempo: connection accepted\./);
+  assert.equal(testConnectionsButton.disabled, false, "connection test button must unlock after results");
+  secretField.value = "";
 
   // Save changes; server now returns restart_required: true on reload.
   configFixture = {
