@@ -68,7 +68,7 @@ function setNotice(message, kind = "", { focus = false } = {}) {
 
 function renderRuntimeStatus() {
   const messages = restartRequired
-    ? ["Saved changes are not running yet. Save & restart or restart the App to apply them.", ...lastStatusMessages]
+    ? ["Saved changes are not running yet. Choose Save & apply or restart the App.", ...lastStatusMessages]
     : lastStatusMessages;
   const text = messages.join(" ");
   if (runtimeStatus.textContent !== text) {
@@ -421,17 +421,23 @@ async function save(restart) {
     renderRuntimeStatus();
     updateFleetStarterVisibility();
     if (restart) {
-      setNotice("Configuration saved. Restarting Alloy; this page will briefly disconnect.", "success");
+      setNotice("Configuration saved. Applying changes…", "success");
       let restartResponse;
       let observedOutage = false;
       try {
-        restartResponse = await fetch("api/restart", { method: "POST", headers: { Accept: "application/json" } });
+        restartResponse = await fetch("api/apply", { method: "POST", headers: { Accept: "application/json" } });
       } catch {
         // Supervisor can terminate this add-on before the browser receives the
         // queued-restart response. Reconnect to establish the actual outcome.
         observedOutage = true;
       }
       if (restartResponse) {
+        if (restartResponse.status === 200) {
+          openStarterAfterRestart = openFleetStarter;
+          await loadConfig({ quiet: true });
+          setNotice("Alloy configuration reloaded without restarting.", "success");
+          return true;
+        }
         const rejection = await restartRejection(restartResponse);
         if (rejection) throw new Error(rejection);
         if (!restartResponse.ok) observedOutage = true;
@@ -489,7 +495,7 @@ async function testConnections() {
 
 async function generateFleetReference() {
   if (configDirty || !configApplied) {
-    setNotice("Save & restart to apply these settings before generating the Fleet starter pipeline.", "error", { focus: true });
+    setNotice("Choose Save & apply before generating the Fleet starter pipeline.", "error", { focus: true });
     return;
   }
   setNotice("Generating Fleet starter pipeline\u2026");

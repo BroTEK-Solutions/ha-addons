@@ -1,0 +1,147 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Run init unchanged, substituting just the base image's bashio and Supervisor.
+func startupFixture(t *testing.T, settings map[string]any) (*fileStore, string) {
+	t.Helper()
+	dir := t.TempDir()
+	stub := `#!/bin/bash
+bashio::log.info() { :; }
+bashio::log.warning() { :; }
+bashio::log.fatal() { echo "$*" >&2; }
+bashio::exit.nok() { exit 1; }
+bashio::addons() { echo fixture_slug; }
+source "$1"
+`
+	if err := os.WriteFile(filepath.Join(dir, "bashio"), []byte(stub), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	t.Setenv("CONFIG_DIR", dir)
+	t.Setenv("DATA_DIR", dir)
+	t.Setenv("SAFE_MODE_OVERRIDE", "false")
+	t.Setenv("SAFE_MODE", "false")
+	t.Setenv("RESTART_BACKOFF_MARKER", filepath.Join(dir, "backoff"))
+	t.Setenv("REPORTER_RESTART_BACKOFF_MARKER", filepath.Join(dir, "reporter-backoff"))
+	t.Setenv("GENERATOR", "../rootfs/usr/share/alloy/generate-config.sh")
+	t.Setenv("ALLOY_INIT_SCRIPT", "../rootfs/etc/s6-overlay/s6-rc.d/init-alloy/run")
+	t.Setenv("OPTIONS_FILE", filepath.Join(dir, "options.json"))
+	if err := os.WriteFile(os.Getenv("OPTIONS_FILE"), []byte(`{}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	store := newFileStore(filepath.Join(dir, "settings.json"), os.Getenv("OPTIONS_FILE"))
+	t.Setenv("SETTINGS_FILE", store.path)
+	if err := store.Save(settings); err != nil {
+		t.Fatal(err)
+	}
+	runStartup(t)
+	return store, filepath.Join(dir, "config.alloy")
+}
+
+func runStartup(t *testing.T) {
+	t.Helper()
+	if output, err := exec.CommandContext(t.Context(), "bashio", os.Getenv("ALLOY_INIT_SCRIPT")).CombinedOutput(); err != nil {
+		t.Fatalf("init: %v: %s", err, output)
+	}
+}
+
+func TestApplySaved(t *testing.T) {
+	settings := map[string]any{"operation_mode": "local", "loki_url": "https://logs.example/push"}
+	store, path := startupFixture(t, settings)
+	supervisor := &fakeSupervisor{}
+	alloy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Path != "/-/reload" {
+			t.Errorf("unexpected request %v", r.URL)
+		}
+		file, err := os.ReadFile(path)
+		if err != nil {
+			t.Error(err)
+		}
+		if !bytes.Contains(file, []byte("livedebugging")) {
+			http.Error(w, "private diagnostic", 400)
+		}
+	}))
+	defer alloy.Close()
+	handler, err := newAppHandler(store, fakeValidator{}, supervisor, alloy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply := func(debug bool, want int) {
+		t.Helper()
+		settings["live_debugging"] = debug
+		settings["restart_required"] = true
+		if err := store.Save(settings); err != nil {
+			t.Fatal(err)
+		}
+		resp := httptest.NewRecorder()
+		handler.ServeHTTP(resp, httptest.NewRequest("POST", "/api/apply", nil))
+		if resp.Code != want || strings.Contains(resp.Body.String(), "private diagnostic") || supervisor.restarted {
+			t.Fatalf("apply: %d %s restart=%v", resp.Code, resp.Body, supervisor.restarted)
+		}
+		saved, err := store.Load(context.Background())
+		if err != nil || saved["restart_required"] != (want != 200) {
+			t.Fatalf("settings: %v %v", saved, err)
+		}
+	}
+	apply(true, 200)
+	applied, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runStartup(t)
+	if startup, err := os.ReadFile(path); err != nil || !bytes.Equal(startup, applied) {
+		t.Fatalf("startup differs: %v", err)
+	}
+	apply(false, 502)
+	if restored, err := os.ReadFile(path); err != nil || !bytes.Equal(restored, applied) {
+		t.Fatalf("rollback differs: %v", err)
+	}
+}
+
+func TestApplyStartupChangeRestarts(t *testing.T) {
+	for _, key := range []string{"loki_password", "alloy_additional_args", "alloy_disable_telemetry", "instance_name", "alloy_stability_level", "safe_mode", "missing environment"} {
+		t.Run(key, func(t *testing.T) {
+			settings := map[string]any{"manual_config_enabled": true, "manual_config": "logging {}"}
+			store, _ := startupFixture(t, settings)
+			switch key {
+			case "safe_mode":
+				t.Setenv("SAFE_MODE", "true")
+			case "alloy_stability_level":
+				if err := os.WriteFile(os.Getenv("OPTIONS_FILE"), []byte(`{"alloy_stability_level":"experimental"}`), 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "missing environment":
+				t.Setenv("ALLOY_INIT_SCRIPT", "missing")
+			case "alloy_disable_telemetry":
+				settings[key] = false
+			default:
+				settings[key] = "changed"
+			}
+			settings["restart_required"] = true
+			if err := store.Save(settings); err != nil {
+				t.Fatal(err)
+			}
+			supervisor := &fakeSupervisor{}
+			handler, err := newAppHandler(store, fakeValidator{}, supervisor, "http://unused.invalid")
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp := httptest.NewRecorder()
+			handler.ServeHTTP(resp, httptest.NewRequest("POST", "/api/apply", nil))
+			if resp.Code != 202 || !supervisor.restarted {
+				t.Fatalf("apply: %d %s", resp.Code, resp.Body)
+			}
+		})
+	}
+}

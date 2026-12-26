@@ -49,7 +49,7 @@
       <section class="card wizard-heading" data-wizard-step="config" hidden>
         <p class="eyebrow">Step 2</p>
         <h2 tabindex="-1">Configure and validate Alloy</h2>
-        <p class="help">Enter the settings for the selected mode. Save &amp; restart validates the configuration before applying it.</p>
+        <p class="help">Enter the settings for the selected mode. Save &amp; apply validates the configuration and reloads Alloy, restarting the App if needed.</p>
         <button type="button" id="wizard-mode-back">Change operation mode</button>
       </section>
 
@@ -221,7 +221,7 @@ gcx fleet pipelines create -f home-assistant-fleet-pipeline.yaml</code></pre>
       <footer class="actions" data-wizard-step="config" hidden>
         <button type="button" id="test-connections" data-mode="local fleet" hidden>Test connections</button>
         <button type="submit">Save</button>
-        <button type="button" id="save-restart" class="primary">Save &amp; restart</button>
+        <button type="button" id="save-restart" class="primary">Save &amp; apply</button>
       </footer>
     </form>
   </main>

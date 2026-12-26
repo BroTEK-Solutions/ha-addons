@@ -71,7 +71,12 @@ Management or build local pipelines for logs, metrics, traces and profiles.
 Open **Web UI** to configure the App. The page shows only the controls relevant
 to the selected operation mode, validates the complete candidate with Alloy,
 and links to Alloy's component graph. Saving does not interrupt collection;
-choose **Save and restart** when you are ready to apply the new configuration.
+choose **Save & apply** when you are ready. Alloy reloads configuration changes
+without stopping. Changes to credentials, startup flags, component stability or
+the instance name need an App restart. The App also restarts in safe mode or
+when the UI cannot reproduce the startup environment. If Alloy rejects a
+reload, the UI restores the previous file. Correct the saved settings before
+restarting, as the App reads them again at startup.
 
 The Home Assistant **Configuration** tab contains startup and health-reporting
 controls. All pipeline settings live in the Web UI, so the same option is never
@@ -142,7 +147,7 @@ Its telemetry destinations are used only to render one Fleet `Pipeline`
 manifest; they do not configure local Alloy pipelines or persist as local
 settings.
 
-After **Save & restart** in the wizard, the UI opens the starter once the
+After **Save & apply** in the wizard, the UI opens the starter once the
 saved Fleet configuration is applied and Alloy is ready and healthy. On an
 ordinary visit, the UI stays on Fleet settings. Choose **Open Fleet starter
 pipeline** there while the applied configuration is healthy and unedited.

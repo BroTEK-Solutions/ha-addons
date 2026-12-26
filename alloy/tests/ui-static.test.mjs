@@ -246,12 +246,13 @@ const testConnectionsButton = { type: "button", disabled: false, addEventListene
 const requests = [];
 let saveAndRestart;
 const saveRestartButton = { disabled: false, addEventListener(_event, listener) { saveAndRestart = listener; } };
-// How the mocked api/restart call answers: "accepted" is this service's own
+// How the mocked api/apply call answers: "accepted" is this service's own
 // reply, "gateway" is the plain 502 Home Assistant ingress synthesizes once
 // Supervisor has stopped the container, and "rejected" is this service reporting
 // that Supervisor refused the restart.
 let restartOutcome = "accepted";
 const restartResponses = {
+  reloaded: { ok: true, status: 200 },
   accepted: {
     ok: true,
     status: 202,
@@ -401,7 +402,7 @@ function clearBackgroundTimers() {
 }
 globalThis.fetch = async (url, options = {}) => {
   requests.push({ url, method: options.method || "GET", body: options.body });
-  if (url === "api/restart") return restartResponses[restartOutcome];
+  if (url === "api/apply") return restartResponses[restartOutcome];
   if (url === "api/config" && options.method !== "POST" && configGetOverride) {
     return configGetOverride();
   }
@@ -528,7 +529,7 @@ assert.equal(fleetReference.hidden, true, "changing a setting must withdraw the 
 generateFleetReference();
 await new Promise((resolve) => setTimeout(resolve, 0));
 assert.equal(referencePosts(), issuedBeforeEdit, "edited settings must not render a manifest before restart");
-assert.match(notice.textContent, /Save & restart/, "the UI must explain how to apply edited settings");
+assert.match(notice.textContent, /Save & apply/, "the UI must explain how to apply edited settings");
 // Save & restart: the restart request is expected not to answer, because
 // Supervisor stops this container while it is still open. Ingress reports that as
 // a plain 502, which must be read as "already restarting" rather than as a
@@ -547,6 +548,13 @@ globalThis.clearTimeout = () => {};
 const settle = async () => {
   for (let tick = 0; tick < 8; tick += 1) await new Promise((resolve) => rawSetTimeout(resolve, 0));
 };
+
+restartOutcome = "reloaded";
+saveAndRestart();
+await settle();
+assert.equal(saveRestartButton.disabled, false, "a hot reload must unlock controls");
+assert.equal(scheduled.length, 0, "hot reload does not poll for a restart");
+assert.doesNotMatch(runtimeStatus.textContent, /saved changes are not running yet/i);
 
 // A restart Supervisor actually refused still has to surface: that answer comes
 // from this service, as its JSON envelope, and never from ingress.

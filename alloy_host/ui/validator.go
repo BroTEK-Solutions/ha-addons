@@ -126,6 +126,35 @@ func (v *alloyValidator) Validate(ctx context.Context, settings map[string]any) 
 	return nil
 }
 
+// Run the actual startup renderer against a private copy. In particular, let
+// bashio resolve the Supervisor slug and init choose the journal and host gates.
+// None of the settings, lock, backoff or applied files may point at live state.
+func renderSaved(ctx context.Context, settings map[string]any) (config, startup []byte, err error) {
+	dir, err := os.MkdirTemp("", "alloy-render-*")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer os.RemoveAll(dir)
+	data, err := encodeSettings(settings)
+	if err != nil {
+		return nil, nil, err
+	}
+	path := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return nil, nil, err
+	}
+	command := candidateCommand(ctx, "bashio", envOr("ALLOY_INIT_SCRIPT", "/etc/s6-overlay/s6-rc.d/init-alloy/run"))
+	command.Env = append(os.Environ(), "CONFIG_DIR="+dir, "DATA_DIR="+dir, "SETTINGS_FILE="+path,
+		"SAFE_MODE_OVERRIDE=false", "RESTART_BACKOFF_MARKER="+filepath.Join(dir, "backoff"),
+		"REPORTER_RESTART_BACKOFF_MARKER="+filepath.Join(dir, "reporter-backoff"))
+	if err := command.Run(); err != nil {
+		return nil, nil, err
+	}
+	startup, _ = os.ReadFile(filepath.Join(dir, ".startup")) // Missing means restart only.
+	config, err = os.ReadFile(filepath.Join(dir, "config.alloy"))
+	return config, startup, err
+}
+
 func (v *alloyValidator) validateStartupInputs(ctx context.Context, settings map[string]any) error {
 	additionalArguments := strings.Fields(stringSetting(settings, "alloy_additional_args", ""))
 	if len(additionalArguments) > 0 {
