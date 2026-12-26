@@ -23,14 +23,17 @@ const (
 	// probeMetricLabel reads a label's value from the first matching sample,
 	// which is how build-info style series carry their version string.
 	probeMetricLabel
+	// probeLocalStatus samples an App's local status without an HTTP endpoint.
+	probeLocalStatus
 )
 
 type probe struct {
-	Kind     probeKind
-	URL      string
-	Metric   string
-	Label    string
-	IdleFile string // When present and equal to "idle", the service is intentionally idle.
+	Kind        probeKind
+	URL         string
+	Metric      string
+	Label       string
+	IdleFile    string // When present and equal to "idle", the service is intentionally idle.
+	LocalStatus func() (value, observed bool)
 }
 
 func isIdle(path string) bool {
@@ -213,6 +216,11 @@ func (c *collector) Collect(ctx context.Context, entities []entitySpec) map[stri
 				scraped[entity.Probe.URL] = samples
 			}
 			state[entity.Key] = resolveMetric(entity, samples)
+		case probeLocalStatus:
+			state[entity.Key] = nil
+			if value, observed := entity.Probe.LocalStatus(); observed {
+				state[entity.Key] = entity.boolPayload(value)
+			}
 		}
 	}
 	return state

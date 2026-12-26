@@ -21,7 +21,17 @@ App starts with the system, so they come back after every boot.
 A driver whose chip is not present refuses to load. The log reports this as "found no hardware".
 That is the expected result for most of the list on any one machine, not an error.
 
-The App has no options.
+## MQTT problem sensor
+
+If the Supervisor provides an MQTT broker, the App publishes a **Driver problem** binary sensor
+through Home Assistant's MQTT integration. It turns on when the kernel is unsupported or a driver
+fails, and turns off after a successful load. Drivers that find no hardware are not failures.
+Check the App log for the cause. This sensor does not change the App's container health or how
+the drivers load. Without a broker, driver loading and its logs stay the same.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `mqtt_enabled` | `true` | Publish the problem sensor. Turn it off and restart the App to remove the sensor when the broker is reachable. |
 
 ## Which Home Assistant OS releases it supports
 
@@ -61,8 +71,10 @@ upstream Linux source in this repository's public CI for the exact kernel build 
 When one of them needs a module Home Assistant OS already ships (`regmap-i2c` on some releases),
 it loads that one from the operating system's own read-only module directory.
 
-The App runs under its own AppArmor profile. It has no network ports, no host network and no
-access to Home Assistant's data. The Supervisor rates it 7 of 8.
+The App runs under its own AppArmor profile. It publishes no network ports and does not use the
+host network. The reporter uses the Supervisor API to read the App's identity and MQTT broker
+connection details, then connects to the broker to publish discovery and problem state. It does
+not send kernel or driver details and does not need access to Home Assistant's data.
 
 Loading a module that did not come with the kernel marks the kernel as tainted (`O`, out of
 tree). This is informational: it changes nothing at run time.

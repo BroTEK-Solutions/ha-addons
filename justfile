@@ -1,11 +1,10 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-# Go modules this repository OWNS. Everything under alloy/reporter,
-# grafana_pdc/reporter, smartctl_exporter/reporter, grafana_sm/ and
-# grafana_sm_browser/ is a generated copy written by scripts/sync_shared_lib.py
-# or scripts/sync_synthetic_monitoring_variants.py; formatting or linting those
-# reports every finding twice and is reverted by the next `just gen`.
+# Go modules this repository OWNS. Variant trees and App reporter/ directories
+# are generated; formatting or linting those reports findings twice and is
+# reverted by the next `just gen`.
 go_source_modules := "alloy/ui grafana_pdc/ui shared/reporter synthetic_monitoring_shared/launcher synthetic_monitoring_shared/ui"
+go_fixtures := "grafana_pdc/tests/fixtures hwmon_drivers/tests/fixtures"
 
 # The project lock covers all Python utilities, including stdlib-only scripts.
 # This keeps their interpreter and dependencies the same on laptops and in CI.
@@ -37,7 +36,7 @@ setup:
 [group('check')]
 fmt: && gen
     uv run --locked ruff format .
-    gofmt -w {{ go_source_modules }} grafana_pdc/tests/fixtures
+    gofmt -w {{ go_source_modules }} {{ go_fixtures }}
     just --fmt
 
 # Verify formatting without mutating files.
@@ -46,7 +45,7 @@ fmt: && gen
 fmt-check:
     uv run --locked ruff format --check .
     just --fmt --check
-    unformatted="$(gofmt -l {{ go_source_modules }} grafana_pdc/tests/fixtures)"; if [ -n "$unformatted" ]; then printf 'unformatted Go sources:\n%s\n' "$unformatted" >&2; exit 1; fi
+    unformatted="$(gofmt -l {{ go_source_modules }} {{ go_fixtures }})"; if [ -n "$unformatted" ]; then printf 'unformatted Go sources:\n%s\n' "$unformatted" >&2; exit 1; fi
 
 # Run all standard Go vet checks once per source module, excluding generated copies.
 [group('check')]
@@ -90,6 +89,7 @@ lint:
         grafana_pdc/tests/fixtures/bashio \
         grafana_pdc/tests/fixtures/fake-pdc \
         hwmon_drivers/rootfs/usr/bin/hwmon-drivers \
+        hwmon_drivers/rootfs/etc/s6-overlay/s6-rc.d/hwmon-drivers-reporter/run \
         hwmon_drivers/builder/build-modules.sh \
         hwmon_drivers/tests/loader.test.sh \
         hwmon_drivers/tests/image-smoke.test.sh \

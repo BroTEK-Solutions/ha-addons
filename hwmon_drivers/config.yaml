@@ -11,3 +11,9 @@ arch:
 startup: system
 init: false
 kernel_modules: true
+services:
+  - mqtt:want
+options:
+  mqtt_enabled: true
+schema:
+  mqtt_enabled: bool
