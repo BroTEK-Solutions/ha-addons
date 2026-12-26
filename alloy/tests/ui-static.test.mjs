@@ -970,6 +970,9 @@ try {
   assert.equal(saveButton.disabled, false, "AC4: refused restart must unlock Save immediately");
   assert.equal(fakeTimers.size, 0, "AC4: refused restart must not leave probe timers scheduled");
 
+  // Isolate the first health warning from the previous case's pending restart.
+  // bootFreshApp reloads the script, not the persisted configuration fixture.
+  configFixture = { ...configFixture, restart_required: false };
   // An unhealthy running Alloy shows component types as text, not markup.
   statusFixture = { alloy_ready: true, alloy_healthy: false, alloy_health_detail: "unhealthy components: loki.write, <prometheus.remote_write>" };
   let warningText = "";
