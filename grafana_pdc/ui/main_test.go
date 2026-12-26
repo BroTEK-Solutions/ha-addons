@@ -178,7 +178,9 @@ func TestHealthzIsReachableWithoutIngress(t *testing.T) {
 
 func TestHandlerServesTheStatusAPIAndPage(t *testing.T) {
 	path := writeOptions(t, `{"cluster":"example"}`)
-	handler, err := newHandler(path, "http://127.0.0.1:1/metrics")
+	handler, err := newHandlerWithDial(path, "http://127.0.0.1:1/metrics", func(context.Context, string, string) (net.Conn, error) {
+		return nil, errors.New("connect: connection refused")
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

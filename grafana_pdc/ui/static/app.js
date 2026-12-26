@@ -51,36 +51,53 @@ function renderIdentity(options, available) {
   }
 }
 
-function renderEndpoints(endpoints, available) {
-  const body = document.getElementById("endpoints");
-  body.replaceChildren();
-  if (!available || !endpoints.length) {
-    const row = document.createElement("tr");
-    const cell = document.createElement("td");
-    cell.colSpan = 3;
-    cell.className = "empty";
-    cell.textContent = available
-      ? "No allowlist entries. Every destination reachable from this App is permitted."
-      : "Allowlist policy is unknown because the App could not read its configuration.";
-    row.append(cell);
-    body.append(row);
+function showEndpointMessage(body, message) {
+  const row = document.createElement("tr");
+  const cell = document.createElement("td");
+  cell.colSpan = 3;
+  cell.className = "empty";
+  cell.textContent = message;
+  row.append(cell);
+  body.replaceChildren(row);
+}
+
+function endpointRow(entry, label = "") {
+  const row = document.createElement("tr");
+  const destination = document.createElement("td");
+  destination.textContent = label ? `${label}: ${entry.endpoint}` : entry.endpoint;
+  const result = document.createElement("td");
+  result.className = "state " + (entry.reachable ? "state-ok" : "state-bad");
+  result.textContent = entry.reachable ? "Reachable" : "Not reachable";
+  if (/nothing to test|not tested/.test(entry.detail)) {
+    result.className = "state state-unknown";
+    result.textContent = "Not tested";
+  }
+  const detail = document.createElement("td");
+  detail.textContent = entry.detail;
+  row.append(destination, result, detail);
+  return row;
+}
+
+function renderEgress(egress) {
+  const body = document.getElementById("egress");
+  if (!egress) {
+    showEndpointMessage(body, "PDC egress was not tested because the cluster configuration is unavailable.");
     return;
   }
+  body.replaceChildren(endpointRow(egress.signing_api, "Signing API"), endpointRow(egress.ssh_gateway, "SSH gateway"));
+}
+
+function renderEndpoints(endpoints, available) {
+  const body = document.getElementById("endpoints");
+  if (!available || !endpoints.length) {
+    showEndpointMessage(body, available
+      ? "No allowlist entries. Every destination reachable from this App is permitted."
+      : "Allowlist policy is unknown because the App could not read its configuration.");
+    return;
+  }
+  body.replaceChildren();
   for (const entry of endpoints) {
-    const row = document.createElement("tr");
-    const destination = document.createElement("td");
-    destination.textContent = entry.endpoint;
-    const result = document.createElement("td");
-    result.className = "state " + (entry.reachable ? "state-ok" : "state-bad");
-    result.textContent = entry.reachable ? "Reachable" : "Not reachable";
-    if (/nothing to test|not tested/.test(entry.detail)) {
-      result.className = "state state-unknown";
-      result.textContent = "Not tested";
-    }
-    const detail = document.createElement("td");
-    detail.textContent = entry.detail;
-    row.append(destination, result, detail);
-    body.append(row);
+    body.append(endpointRow(entry));
   }
 }
 
@@ -101,14 +118,9 @@ function markStale(message) {
   detail.textContent = "The App could not be read, so no value here is current.";
   identity.replaceChildren(term, detail);
 
-  const endpoints = document.getElementById("endpoints");
-  const row = document.createElement("tr");
-  const cell = document.createElement("td");
-  cell.colSpan = 3;
-  cell.className = "empty";
-  cell.textContent = "Reachability is unknown while the status read is failing.";
-  row.append(cell);
-  endpoints.replaceChildren(row);
+  const unknown = "Reachability is unknown while the status read is failing.";
+  showEndpointMessage(document.getElementById("egress"), unknown);
+  showEndpointMessage(document.getElementById("endpoints"), unknown);
 }
 
 let refreshing = false;
@@ -128,6 +140,7 @@ async function refresh(announce = true) {
     const status = await response.json();
     setAgent(status.agent_responding);
     renderIdentity(status.options || {}, status.options_available === true);
+    renderEgress(status.egress);
     renderEndpoints(status.endpoints || [], status.options_available === true);
     const checkedTime = new Date(status.checked_at).toLocaleTimeString();
     document.getElementById("checked").textContent = checkedTime;
