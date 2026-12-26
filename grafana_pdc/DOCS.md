@@ -120,19 +120,19 @@ ingress. It is deliberately read-only: PDC's settings live on the
 App schema, and a second place to set the same value is a second place for it to
 be wrong.
 
-The page answers the question the logs could not:
+The page shows:
 
-- whether the agent process is responding on its local metrics port; and
-- whether each entry in `allowed_endpoints` can actually be reached from this
-  App, tested with a real TCP connection over the same path Grafana's traffic
-  takes.
+- whether the agent process is responding on its local metrics port;
+- whether this App can open TCP connections to the configured signing API and
+  SSH gateway; and
+- whether each destination in `allowed_endpoints` is reachable over the same
+  path Grafana's traffic takes.
 
-That second check matters because a misconfigured allowlist and a genuinely
-unreachable data source look identical from Grafana Cloud. The page distinguishes
-"hostname does not resolve" from "nothing is listening on that port" from "timed
-out", so the next step is obvious. Wildcard patterns and the `any`/`none`
-sentinels are policy rather than destinations, so they are reported as not
-tested.
+The TCP checks distinguish DNS errors, refused connections and timeouts. They
+cannot verify authentication or tunnel registration. If signing fails at
+startup and the App stops, the page is unavailable; check the App logs instead.
+Wildcard patterns and the `any`/`none` sentinels are policy rather than
+destinations, so they are reported as not tested.
 
 The page shows the connector identity - Hosted Grafana ID, cluster and endpoint
 overrides - but never the signing token, which is not read by the status service
@@ -221,10 +221,11 @@ for Cloud-side setup.
 
 ### Diagnostic time limits and unavailable configuration
 
-The status page checks up to four allowlisted endpoints concurrently within a
-five-second collection budget. An outage therefore still produces a response;
-entries that could not be attempted or whose probes were interrupted by the
-collection budget say **Not tested**.
+The status page checks up to four TCP destinations at a time within a
+five-second collection budget. It queues the PDC egress checks before the
+allowlist checks. An outage therefore still produces a response; entries that
+could not be attempted or whose probes were interrupted by the collection
+budget say **Not tested**.
 A failed TCP probe describes that attempt and does not prove the Cloud tunnel's
 state. The agent's local metrics response is checked within the same budget.
 
