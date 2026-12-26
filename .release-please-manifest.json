@@ -5,7 +5,7 @@
   "alloy_host+FILLER": "0.0.0",
   "grafana_pdc": "1.4.1",
   "grafana_pdc+FILLER": "0.0.0",
-  "grafana_sm": "1.4.1",
+  "grafana_sm": "1.4.2",
   "grafana_sm+FILLER": "0.0.0",
   "grafana_sm_browser": "1.4.1",
   "grafana_sm_browser+FILLER": "0.0.0",

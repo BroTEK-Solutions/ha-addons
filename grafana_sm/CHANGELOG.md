@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.2](https://github.com/BroTEK-Solutions/ha-addons/compare/grafana-sm-v1.4.1...grafana-sm-v1.4.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* distinguish the two Synthetic Monitoring probe variants ([#540](https://github.com/BroTEK-Solutions/ha-addons/issues/540)) ([4a51591](https://github.com/BroTEK-Solutions/ha-addons/commit/4a51591a622fd3fed8231963253944e0a07cc635))
+
 ## [1.4.1](https://github.com/BroTEK-Solutions/ha-addons/compare/grafana-sm-v1.4.0...grafana-sm-v1.4.1) (2026-12-25)
 
 
