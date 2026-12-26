@@ -482,7 +482,7 @@ async function testConnections() {
     const names = new Map([["fleet", "Fleet"], ["prometheus", "Prometheus"], ["loki", "Loki"], ["tempo", "Tempo"], ["pyroscope", "Pyroscope"]]);
     const messages = new Map([
       ["ok", "connection accepted"], ["bad_credentials", "check the username and token"],
-      ["unreachable", "could not connect"], ["invalid_url", "check the endpoint URL"],
+      ["unreachable", "could not connect"], ["timeout", "timed out"], ["invalid_url", "check the endpoint URL"],
       ["inconclusive", "endpoint responded, but credentials could not be confirmed"],
     ]);
     const summary = results.map(({ destination, status }) =>
