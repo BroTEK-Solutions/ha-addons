@@ -92,36 +92,50 @@ class CheckPendingReleasesTest(unittest.TestCase):
         )
         self.assertTrue(run_rp)
 
-    def test_refresh_prs_defers_while_merged_release_has_active_build_run(self) -> None:
-        transport = StubTransport(
-            {
-                ISSUES_URL: json_response([{"number": 500, "pull_request": {}}]),
-                f"https://api.github.com/repos/{REPO}/pulls/500": json_response(
+    def test_refresh_prs_build_run_lookup_defers_when_active_run_appears(self) -> None:
+        for statuses, expected_sleeps in [(("in_progress",), []), ((None, "queued"), [1.5])]:
+            with self.subTest(statuses=statuses):
+                sleeps: list[float] = []
+                transport = StubTransport(
                     {
-                        "number": 500,
-                        "title": "release alloy",
-                        "merged_at": "2026-12-20T00:00:00Z",
-                        "merge_commit_sha": "aaa111",
+                        ISSUES_URL: json_response([{"number": 500, "pull_request": {}}]),
+                        f"https://api.github.com/repos/{REPO}/pulls/500": json_response(
+                            {
+                                "number": 500,
+                                "title": "release alloy",
+                                "merged_at": "2026-12-20T00:00:00Z",
+                                "merge_commit_sha": "aaa111",
+                            }
+                        ),
+                        f"https://api.github.com/repos/{REPO}/actions/workflows/builder.yaml/runs?head_sha=aaa111&event=push&per_page=100": [
+                            json_response(
+                                {
+                                    "workflow_runs": [{"id": 1001, "status": status}]
+                                    if status
+                                    else []
+                                }
+                            )
+                            for status in statuses
+                        ],
                     }
-                ),
-                f"https://api.github.com/repos/{REPO}/actions/workflows/builder.yaml/runs?head_sha=aaa111&event=push&per_page=100": json_response(
-                    {"workflow_runs": [{"id": 1001, "status": "in_progress"}]}
-                ),
-            }
-        )
+                )
 
-        run_rp, messages = gate.evaluate_gate(
-            mode="refresh-prs",
-            repo=REPO,
-            token="tok",
-            current_run_id=2002,
-            transport=transport,
-            sleep=lambda _: None,
-        )
-        self.assertFalse(run_rp)
-        self.assertTrue(any("Deferring release PR refresh" in msg for msg in messages))
+                run_rp, messages = gate.evaluate_gate(
+                    mode="refresh-prs",
+                    repo=REPO,
+                    token="tok",
+                    current_run_id=2002,
+                    transport=transport,
+                    max_attempts=2,
+                    retry_delay=1.5,
+                    sleep=sleeps.append,
+                )
+                self.assertFalse(run_rp)
+                self.assertTrue(any("Deferring release PR refresh" in msg for msg in messages))
+                self.assertEqual(sleeps, expected_sleeps)
 
-    def test_refresh_prs_fails_loudly_when_merged_release_is_stuck_without_active_run(self) -> None:
+    def test_refresh_prs_build_run_lookup_fails_with_all_observations(self) -> None:
+        sleeps: list[float] = []
         transport = StubTransport(
             {
                 ISSUES_URL: json_response([{"number": 501, "pull_request": {}}]),
@@ -133,25 +147,44 @@ class CheckPendingReleasesTest(unittest.TestCase):
                         "merge_commit_sha": "bbb222",
                     }
                 ),
-                f"https://api.github.com/repos/{REPO}/actions/workflows/builder.yaml/runs?head_sha=bbb222&event=push&per_page=100": json_response(
-                    {
-                        "workflow_runs": [
-                            {"id": 1001, "status": "completed", "conclusion": "failure"}
-                        ]
-                    }
-                ),
+                f"https://api.github.com/repos/{REPO}/actions/workflows/builder.yaml/runs?head_sha=bbb222&event=push&per_page=100": [
+                    json_response(
+                        {
+                            "workflow_runs": [
+                                {"id": 1001, "status": "completed", "conclusion": "failure"}
+                            ]
+                        }
+                    ),
+                    json_response(
+                        {
+                            "workflow_runs": [
+                                {"id": 1002, "status": "completed", "conclusion": "cancelled"},
+                                {"id": 1003, "status": [], "conclusion": None},
+                            ]
+                        }
+                    ),
+                ],
             }
         )
 
-        with self.assertRaisesRegex(gate.ReleaseGateError, r"no active Build Apps run.*#501"):
+        with self.assertRaisesRegex(
+            gate.ReleaseGateError, r"no active Build Apps run.*#501"
+        ) as exc:
             gate.evaluate_gate(
                 mode="refresh-prs",
                 repo=REPO,
                 token="tok",
                 current_run_id=2002,
                 transport=transport,
-                sleep=lambda _: None,
+                max_attempts=2,
+                retry_delay=1.5,
+                sleep=sleeps.append,
             )
+        message = str(exc.exception)
+        self.assertIn("id=1001, status='completed', conclusion='failure'", message)
+        self.assertIn("id=1002, status='completed', conclusion='cancelled'", message)
+        self.assertIn("id=1003, status=[], conclusion=None", message)
+        self.assertEqual(sleeps, [1.5])
 
     def test_publish_skips_when_no_pending_merged_prs(self) -> None:
         transport = StubTransport({ISSUES_URL: json_response([])})
@@ -260,7 +293,7 @@ class CheckPendingReleasesTest(unittest.TestCase):
         self.assertTrue(run_rp)
         self.assertEqual(sleeps, [1.5])
 
-    def test_publish_never_defers_to_current_run_id_when_own_manifest_missing(self) -> None:
+    def test_publish_build_run_lookup_reports_but_excludes_current_run(self) -> None:
         transport = StubTransport(
             {
                 ISSUES_URL: json_response([{"number": 512, "pull_request": {}}]),
@@ -292,7 +325,7 @@ class CheckPendingReleasesTest(unittest.TestCase):
             }
         )
 
-        with self.assertRaisesRegex(gate.ReleaseGateError, r"PR #512.*not found in GHCR"):
+        with self.assertRaisesRegex(gate.ReleaseGateError, r"PR #512.*not found in GHCR") as exc:
             gate.evaluate_gate(
                 mode="publish",
                 repo=REPO,
@@ -304,7 +337,10 @@ class CheckPendingReleasesTest(unittest.TestCase):
                 sleep=lambda _: None,
             )
 
-    def test_publish_defers_for_back_to_back_merged_pr_queued_in_other_run(self) -> None:
+        self.assertIn("id=7777, status='in_progress', conclusion=None", str(exc.exception))
+        self.assertIn("current run excluded", str(exc.exception))
+
+    def test_publish_build_run_lookup_defers_for_late_queued_run(self) -> None:
         transport = StubTransport(
             {
                 ISSUES_URL: json_response(
@@ -354,9 +390,10 @@ class CheckPendingReleasesTest(unittest.TestCase):
                 "https://ghcr.io/v2/brotek-solutions/app-grafana-pdc/manifests/1.3.3": gate.HttpResponse(
                     status=404, headers={}, body=b"not found"
                 ),
-                f"https://api.github.com/repos/{REPO}/actions/workflows/builder.yaml/runs?head_sha=sha521&event=push&per_page=100": json_response(
-                    {"workflow_runs": [{"id": 8888, "status": "queued"}]}
-                ),
+                f"https://api.github.com/repos/{REPO}/actions/workflows/builder.yaml/runs?head_sha=sha521&event=push&per_page=100": [
+                    json_response({"workflow_runs": []}),
+                    json_response({"workflow_runs": [{"id": 8888, "status": "queued"}]}),
+                ],
             }
         )
 
@@ -366,7 +403,7 @@ class CheckPendingReleasesTest(unittest.TestCase):
             token="tok",
             current_run_id=7777,
             transport=transport,
-            max_attempts=1,
+            max_attempts=2,
             retry_delay=0,
             sleep=lambda _: None,
         )
