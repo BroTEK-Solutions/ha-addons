@@ -31,6 +31,7 @@ REPORTER_CONSUMERS: dict[str, str] = {
     "grafana_pdc": "spec_grafana_pdc.go",
     "grafana_sm": "spec_grafana_sm.go",
     "grafana_sm_browser": "spec_grafana_sm.go",
+    "hwmon_drivers": "spec_hwmon_drivers.go",
     "smartctl_exporter": "spec_smartctl_exporter.go",
 }
 

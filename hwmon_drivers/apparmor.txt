@@ -1,10 +1,9 @@
 #include <tunables/global>
 
-# The App's whole job is to load kernel modules, so it holds sys_module and
-# nothing else beyond what s6-overlay needs to start one oneshot service. It
-# reads the module sets baked into the image, the stock modules HAOS mounts
-# read-only at /lib/modules, and the kernel's config and hwmon class to choose
-# and report a set. It writes only s6 runtime state under /run.
+# The loader holds sys_module and reads the module sets baked into the image,
+# the stock modules HAOS mounts read-only at /lib/modules, and the kernel's
+# config and hwmon class to choose and report a set. The MQTT reporter runs
+# without capabilities. Writes stay confined to /run and /tmp.
 #
 # Recovery: a missing permission leaves the status "unsupported" or
 # "degraded" in the App log. Set `apparmor: false` in hwmon_drivers/config.yaml
@@ -21,6 +20,12 @@ profile hwmon_drivers flags=(attach_disconnected,mediate_deleted) {
   capability kill,
   capability setgid,
   capability setuid,
+
+  # Supervisor API, MQTT broker and DNS lookups. The App has no listeners.
+  network inet stream,
+  network inet6 stream,
+  network inet dgram,
+  network inet6 dgram,
 
   /init ix,
   /bin/** ix,
