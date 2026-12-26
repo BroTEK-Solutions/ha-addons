@@ -26,6 +26,7 @@ import yaml
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 APPS = (
     "alloy",
+    "alloy_host",
     "grafana_pdc",
     "grafana_sm",
     "grafana_sm_browser",
@@ -74,6 +75,32 @@ FAILURES: list[str] = []
 def check(condition: bool, message: str) -> None:
     if not condition:
         FAILURES.append(message)
+
+
+def discover_apps(repository_root: Path = REPOSITORY_ROOT) -> set[str]:
+    return {
+        path.name
+        for path in repository_root.iterdir()
+        if path.is_dir() and not path.name.startswith(".") and (path / "config.yaml").is_file()
+    }
+
+
+def check_app_list(
+    configured_apps: tuple[str, ...] = APPS,
+    repository_root: Path = REPOSITORY_ROOT,
+) -> None:
+    discovered = discover_apps(repository_root)
+    configured = set(configured_apps)
+    missing = sorted(discovered - configured)
+    extra = sorted(configured - discovered)
+    check(
+        not missing,
+        f"APPS omits published App directories with config.yaml: {', '.join(missing)}",
+    )
+    check(
+        not extra,
+        f"APPS lists entries without a top-level config.yaml: {', '.join(extra)}",
+    )
 
 
 def check_metadata(slug: str, app_dir: Path, config: dict) -> None:
@@ -186,13 +213,17 @@ def check_reporter_spec_isolation() -> None:
 
 
 def main() -> None:
+    check_app_list()
     for slug in APPS:
         app_dir = REPOSITORY_ROOT / slug
         if not app_dir.is_dir():
             FAILURES.append(f"{slug}: App directory is missing")
             continue
         check_files(slug, app_dir)
-        config = yaml.safe_load((app_dir / "config.yaml").read_text())
+        config_path = app_dir / "config.yaml"
+        if not config_path.is_file():
+            continue
+        config = yaml.safe_load(config_path.read_text())
         check_metadata(slug, app_dir, config)
         check_options_documented(slug, app_dir, config)
         check_dockerfile(slug, app_dir)
