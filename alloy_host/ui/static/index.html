@@ -135,7 +135,7 @@ gcx fleet pipelines create -f home-assistant-fleet-pipeline.yaml</code></pre>
           <div class="grid">
             <div class="field wide"><label for="prometheus_url">Prometheus remote-write endpoint</label><p class="help">For Grafana Cloud this normally ends in <code>/api/prom/push</code>.</p><input id="prometheus_url" name="prometheus_url" type="url"></div>
             <div class="field"><label for="prometheus_username">Metrics tenant or username</label><p class="help">Grafana Cloud metrics instance ID or basic-auth username.</p><input id="prometheus_username" name="prometheus_username"></div>
-            <div class="field" data-mode="local"><label for="prometheus_password">Metrics token</label><p class="help">Access-policy token or basic-auth password.</p><input id="prometheus_password" name="prometheus_password" type="password" autocomplete="new-password" data-secret><label class="clear"><input type="checkbox" data-clear-secret="prometheus_password" disabled> Clear stored token</label></div>
+            <div class="field" data-mode="local"><label for="prometheus_password">Metrics token</label><p class="help">Access-policy token or basic-auth password.</p><input id="prometheus_password" name="prometheus_password" type="password" autocomplete="new-password" data-secret><label class="clear"><input type="checkbox" data-clear-secret="prometheus_password" disabled> Clear stored token (also remove the username)</label></div>
           </div>
           <div class="toggles">
             <div><label class="switch"><input name="host_metrics" type="checkbox" checked> Host metrics</label><p class="help">Collect CPU, memory, disk, load and network metrics from the HAOS host.</p></div>
@@ -153,7 +153,7 @@ gcx fleet pipelines create -f home-assistant-fleet-pipeline.yaml</code></pre>
           <div class="grid">
             <div class="field wide"><label for="loki_url">Loki push endpoint</label><p class="help">The complete Loki HTTP push URL.</p><input id="loki_url" name="loki_url" type="url"></div>
             <div class="field"><label for="loki_username">Logs tenant or username</label><p class="help">Grafana Cloud logs instance ID or basic-auth username.</p><input id="loki_username" name="loki_username"></div>
-            <div class="field" data-mode="local"><label for="loki_password">Logs token</label><p class="help">Access-policy token or basic-auth password.</p><input id="loki_password" name="loki_password" type="password" autocomplete="new-password" data-secret><label class="clear"><input type="checkbox" data-clear-secret="loki_password" disabled> Clear stored token</label></div>
+            <div class="field" data-mode="local"><label for="loki_password">Logs token</label><p class="help">Access-policy token or basic-auth password.</p><input id="loki_password" name="loki_password" type="password" autocomplete="new-password" data-secret><label class="clear"><input type="checkbox" data-clear-secret="loki_password" disabled> Clear stored token (also remove the username)</label></div>
           </div>
           <div class="toggles">
             <div><label class="switch"><input name="logs_system" type="checkbox" checked> HAOS system logs</label><p class="help">Collect operating-system services such as Supervisor, NetworkManager and the kernel.</p></div>
@@ -175,7 +175,7 @@ gcx fleet pipelines create -f home-assistant-fleet-pipeline.yaml</code></pre>
           <div class="grid">
             <div class="field wide"><label for="tempo_url">Tempo OTLP HTTP endpoint</label><p class="help">The OTLP HTTP base endpoint supplied by Tempo or Grafana Cloud.</p><input id="tempo_url" name="tempo_url" type="url"></div>
             <div class="field"><label for="tempo_username">Traces tenant or username</label><p class="help">Numeric Grafana Cloud traces tenant ID or a basic-auth username.</p><input id="tempo_username" name="tempo_username"></div>
-            <div class="field" data-mode="local"><label for="tempo_password">Traces token</label><p class="help">Access-policy token or basic-auth password paired with the traces username.</p><input id="tempo_password" name="tempo_password" type="password" autocomplete="new-password" data-secret><label class="clear"><input type="checkbox" data-clear-secret="tempo_password" disabled> Clear stored token</label></div>
+            <div class="field" data-mode="local"><label for="tempo_password">Traces token</label><p class="help">Access-policy token or basic-auth password paired with the traces username.</p><input id="tempo_password" name="tempo_password" type="password" autocomplete="new-password" data-secret><label class="clear"><input type="checkbox" data-clear-secret="tempo_password" disabled> Clear stored token (also remove the username)</label></div>
           </div>
         </section>
 
@@ -186,7 +186,7 @@ gcx fleet pipelines create -f home-assistant-fleet-pipeline.yaml</code></pre>
           <div class="grid">
             <div class="field wide"><label for="pyroscope_url">Pyroscope endpoint</label><p class="help">Complete profile write endpoint supplied by Pyroscope or Grafana Cloud.</p><input id="pyroscope_url" name="pyroscope_url" type="url"></div>
             <div class="field"><label for="pyroscope_username">Profiles tenant or username</label><p class="help">Numeric Grafana Cloud profiles tenant ID or a basic-auth username.</p><input id="pyroscope_username" name="pyroscope_username"></div>
-            <div class="field" data-mode="local"><label for="pyroscope_password">Profiles token</label><p class="help">Access-policy token or basic-auth password paired with the profiles username.</p><input id="pyroscope_password" name="pyroscope_password" type="password" autocomplete="new-password" data-secret><label class="clear"><input type="checkbox" data-clear-secret="pyroscope_password" disabled> Clear stored token</label></div>
+            <div class="field" data-mode="local"><label for="pyroscope_password">Profiles token</label><p class="help">Access-policy token or basic-auth password paired with the profiles username.</p><input id="pyroscope_password" name="pyroscope_password" type="password" autocomplete="new-password" data-secret><label class="clear"><input type="checkbox" data-clear-secret="pyroscope_password" disabled> Clear stored token (also remove the username)</label></div>
           </div>
         </section>
       </div>
