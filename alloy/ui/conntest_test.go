@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func postConnectionTest(t *testing.T, handler http.Handler, input saveRequest) *httptest.ResponseRecorder {
@@ -137,5 +138,81 @@ func TestConnectionAPIFleetDoesNotRegisterOrUseSavedSecretsInSafeMode(t *testing
 	}
 	if store.saves != 0 {
 		t.Fatal("connection test saved settings")
+	}
+}
+
+func TestConnectionAPIClassifiesTimeoutForbiddenTempoAndInvalidURL(t *testing.T) {
+	t.Setenv("SAFE_MODE", "false")
+	previousTimeout := connectionTestClient.Timeout
+	connectionTestClient.Timeout = 50 * time.Millisecond
+	t.Cleanup(func() { connectionTestClient.Timeout = previousTimeout })
+
+	unblock := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-unblock:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(func() {
+		close(unblock)
+		slow.Close()
+	})
+
+	const upstream = "forbidden-upstream-body"
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil || r.Method != http.MethodPost {
+			t.Error("expected a POST probe")
+		}
+		switch r.URL.Path {
+		case "/tempo/v1/traces":
+			if len(body) != 0 || r.Header.Get("Content-Type") != "application/x-protobuf" {
+				t.Error("Tempo probe must send an empty protobuf OTLP traces request")
+			}
+			w.WriteHeader(http.StatusOK)
+		case "/loki/push":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, upstream)
+		default:
+			t.Errorf("unexpected probe path: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer remote.Close()
+
+	store := &fakeStore{settings: map[string]any{}}
+	handler, err := newAppHandler(store, fakeValidator{}, &fakeSupervisor{}, remote.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := postConnectionTest(t, handler, saveRequest{
+		Options: map[string]any{
+			"operation_mode": "local",
+			"prometheus_url": slow.URL + "/metrics/push",
+			"loki_url":       remote.URL + "/loki/push",
+			"tempo_url":      remote.URL + "/tempo",
+			"pyroscope_url":  "ftp://invalid.example/profiles",
+		},
+	})
+	var results []connectionTestResult
+	want := []connectionTestResult{
+		{"prometheus", "timeout"},
+		{"loki", "bad_credentials"},
+		{"tempo", "ok"},
+		{"pyroscope", "invalid_url"},
+	}
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &results) != nil || !reflect.DeepEqual(results, want) {
+		t.Fatalf("connection test = HTTP %d %#v, want %#v", response.Code, results, want)
+	}
+	if strings.Contains(response.Body.String(), upstream) {
+		t.Fatal("connection test exposed upstream response body")
+	}
+
+	manualResp := postConnectionTest(t, handler, saveRequest{
+		Options: map[string]any{"operation_mode": "local", "manual_config_enabled": true},
+	})
+	if manualResp.Code != http.StatusBadRequest {
+		t.Fatalf("manual override connection test = HTTP %d, want 400", manualResp.Code)
 	}
 }

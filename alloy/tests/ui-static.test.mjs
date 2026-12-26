@@ -445,7 +445,11 @@ globalThis.fetch = async (url, options = {}) => {
         return { ok: true, message: "saved" };
       }
       if (url === "api/test-connections" && options.method === "POST") {
-        return [{ destination: "loki", status: "bad_credentials" }, { destination: "tempo", status: "ok" }];
+        return [
+          { destination: "loki", status: "bad_credentials" },
+          { destination: "tempo", status: "ok" },
+          { destination: "pyroscope", status: "timeout" },
+        ];
       }
       if (configFixture) return configFixture;
       return {
@@ -859,7 +863,7 @@ try {
   assert.equal(JSON.parse(connectionRequest.body).options.operation_mode, "local");
   assert.equal(JSON.parse(connectionRequest.body).secrets.loki_password, "candidate-token");
   assert.equal(secretField.value, "candidate-token", "connection testing must preserve unsaved edits");
-  assert.match(notice.textContent, /Loki: check the username and token\. Tempo: connection accepted\./);
+  assert.match(notice.textContent, /Loki: check the username and token\. Tempo: connection accepted\. Pyroscope: timed out\./);
   assert.equal(testConnectionsButton.disabled, false, "connection test button must unlock after results");
   secretField.value = "";
 
