@@ -113,6 +113,40 @@ func newAppHandlerWithReferences(store settingsStore, validator candidateValidat
 			HostProcesses:     currentHostProcessStatus(),
 		})
 	})
+	mux.HandleFunc("GET /api/preview", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		settings, err := store.LoadSnapshot(r.Context())
+		if err != nil {
+			writeError(w, http.StatusBadGateway, errors.New("cannot read saved settings"))
+			return
+		}
+		projected := projectConfig(settings)
+		if !projected.ModeConfigured {
+			writeError(w, http.StatusBadRequest, errors.New("save Fleet or Local settings before previewing"))
+			return
+		}
+		// Only presence is needed for init's credential pair checks. Do not
+		// send stored secrets or the override through the preview renderer.
+		delete(projected.Options, "manual_config")
+		delete(projected.Options, "manual_config_enabled")
+		for key := range projected.Secrets {
+			projected.Options[key] = "set"
+		}
+		config, _, err := renderSaved(r.Context(), projected.Options)
+		if err != nil {
+			writeRequestError(w, r, http.StatusBadRequest, errors.New("cannot generate a preview from the saved settings"))
+			return
+		}
+		// Additional configuration is verbatim. Refuse a preview that would
+		// echo a stored credential copied into a non-secret field.
+		for _, key := range secretOptionNames {
+			if secret := stringSetting(settings, key, ""); secret != "" && bytes.Contains(config, []byte(secret)) {
+				writeError(w, http.StatusBadRequest, errors.New("preview contains a stored secret; use sys.env() instead"))
+				return
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"config": string(config)})
+	})
 	mux.HandleFunc("/api/config", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:

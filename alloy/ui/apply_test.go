@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -53,6 +54,66 @@ func runStartup(t *testing.T) {
 	t.Helper()
 	if output, err := exec.CommandContext(t.Context(), "bashio", os.Getenv("ALLOY_INIT_SCRIPT")).CombinedOutput(); err != nil {
 		t.Fatalf("init: %v: %s", err, output)
+	}
+}
+
+func TestPreviewSaved(t *testing.T) {
+	for mode, settings := range map[string]map[string]any{
+		"local": {"loki_url": "https://logs.example/push", "loki_username": "fixture", "loki_password": "private-fixture"},
+		"fleet": {"fleet_url": "https://fleet.example", "fleet_username": "123", "gcloud_rw_api_key": "private-fixture"},
+	} {
+		t.Run(mode, func(t *testing.T) {
+			settings["operation_mode"] = mode
+			store, path := startupFixture(t, settings)
+			expected, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "fleet" && !bytes.Contains(expected, []byte("fixture_slug")) {
+				t.Fatal("missing Supervisor slug")
+			}
+			settings["manual_config_enabled"] = true
+			settings["manual_config"] = "// private manual override"
+			settings["restart_required"] = true
+			if err := store.Save(settings); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(store.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			handler, err := newAppHandler(store, fakeValidator{}, &fakeSupervisor{}, "http://unused.invalid")
+			if err != nil {
+				t.Fatal(err)
+			}
+			preview := func() *httptest.ResponseRecorder {
+				resp := httptest.NewRecorder()
+				handler.ServeHTTP(resp, httptest.NewRequest("GET", "/api/preview", nil))
+				if strings.Contains(resp.Body.String(), "private") {
+					t.Fatal("preview exposed private values")
+				}
+				return resp
+			}
+			response := preview()
+			var data struct {
+				Config string `json:"config"`
+			}
+			if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &data) != nil || data.Config != string(expected) {
+				t.Fatalf("preview differs from init: %d %s", response.Code, response.Body)
+			}
+			if after, err := os.ReadFile(store.path); err != nil || !bytes.Equal(before, after) {
+				t.Fatal("preview changed settings")
+			}
+			if mode == "local" {
+				settings["additional_config"] = "// private-fixture"
+				if err := store.Save(settings); err != nil {
+					t.Fatal(err)
+				}
+				if resp := preview(); resp.Code != 400 {
+					t.Fatalf("expected credential rejection, got %d", resp.Code)
+				}
+			}
+		})
 	}
 }
 

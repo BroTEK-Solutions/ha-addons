@@ -78,7 +78,10 @@ const modeListeners = {};
 const modeSelect = { value: "local", checked: false, required: true, disabled: false, addEventListener(event, listener) { modeListeners[event] = listener; } };
 const manualListeners = {};
 const manualToggle = { name: "manual_config_enabled", type: "checkbox", checked: false, dataset: {}, addEventListener(event, listener) { manualListeners[event] = listener; } };
-const manualField = { name: "manual_config", disabled: true, required: false, value: "", dataset: {} };
+let previewSaved, seedManual;
+const previewPanel = { hidden: true };
+const previewText = { value: "" };
+const manualField = { focus() {}, name: "manual_config", disabled: true, required: false, value: "", dataset: {} };
 const manualPanel = {
   hidden: true,
   querySelectorAll() { return [manualField]; },
@@ -297,6 +300,10 @@ globalThis.document = {
     if (selector === "#recover-settings") return recoverSettingsButton;
     if (selector === "#operation_mode") return modeSelect;
     if (selector === "#legacy-warning") return legacyWarning;
+    if (selector === "#config-preview") return previewPanel;
+    if (selector === "#preview-text") return previewText;
+    if (selector === "#preview-config") return { addEventListener(_, fn) { previewSaved = fn; } };
+    if (selector === "#seed-manual") return { addEventListener(_, fn) { seedManual = fn; } };
     if (selector === "#manual_config_enabled") return manualToggle;
     if (selector === "#manual-config-panel") return manualPanel;
     if (selector === "#fleet-reference") return fleetReference;
@@ -402,6 +409,7 @@ function clearBackgroundTimers() {
 }
 globalThis.fetch = async (url, options = {}) => {
   requests.push({ url, method: options.method || "GET", body: options.body });
+  if (url === "api/preview") return { ok: true, json: async () => ({ config: 'logging { level = "info" }\n' }) };
   if (url === "api/apply") return restartResponses[restartOutcome];
   if (url === "api/config" && options.method !== "POST" && configGetOverride) {
     return configGetOverride();
@@ -1605,6 +1613,23 @@ try {
   elementByIdMap = {};
 
   console.log("PASS: #479 help aria-describedby linking, mode-card mark, and aria-current verified");
+
+  const beforePreview = requests.length;
+  manualField.value = "logging {}";
+  await previewSaved();
+  assert.equal(previewPanel.hidden, false);
+  assert.equal(previewText.value, 'logging { level = "info" }\n');
+  seedManual();
+  assert.equal(manualField.value, "logging {}", "seeding must preserve an existing manual configuration");
+  manualField.value = " ";
+  seedManual();
+  assert.equal(manualField.value, " ", "even whitespace is non-empty text");
+  manualField.value = "";
+  seedManual();
+  assert.equal(manualToggle.checked, true);
+  assert.equal(manualField.value, previewText.value);
+  assert.deepEqual(requests.slice(beforePreview).map(({ method, url }) => [method, url]), [["GET", "api/preview"]], "preview and seed must not save");
+  console.log("PASS: preview and manual seeding preserve existing text without saving");
 } finally {
   fakeTimers.clear();
   clearBackgroundTimers();
