@@ -178,6 +178,103 @@ func TestAlloyProxyBoundsUnresponsiveUpstream(t *testing.T) {
 	}
 }
 
+func TestAlloyProxyKeepsLiveStreamsOpen(t *testing.T) {
+	t.Run("debug", func(t *testing.T) {
+		const idleBudget = 100 * time.Millisecond
+		for _, id := range []string{"prometheus.scrape.local", "custom.module/prometheus.scrape.local", "remotecfg/custom.module/prometheus.scrape.local"} {
+			t.Run(id, func(t *testing.T) {
+				t.Parallel()
+				stopped := make(chan struct{})
+				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					defer close(stopped)
+					w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+					_, _ = io.WriteString(w, "first|;|")
+					w.(http.Flusher).Flush()
+					select {
+					case <-r.Context().Done():
+						return
+					case <-time.After(3 * idleBudget):
+					}
+					_, _ = io.WriteString(w, "second|;|")
+					w.(http.Flusher).Flush()
+					<-r.Context().Done()
+				}))
+				defer upstream.Close()
+				proxy, err := newAlloyProxyWithBudgets(upstream.URL, time.Second, idleBudget)
+				if err != nil {
+					t.Fatal(err)
+				}
+				server := httptest.NewServer(proxy)
+				defer server.Close()
+				client := &http.Client{Timeout: 3 * time.Second}
+				response, err := client.Get(server.URL + "/alloy/api/v0/web/debug/" + id + "?sampleProb=1")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer response.Body.Close()
+				if response.StatusCode != http.StatusOK {
+					t.Fatalf("debug status = %d, want 200", response.StatusCode)
+				}
+				for _, want := range []string{"first|;|", "second|;|"} {
+					chunk := make([]byte, len(want))
+					if _, err := io.ReadFull(response.Body, chunk); err != nil || string(chunk) != want {
+						t.Fatalf("debug chunk = %q, %v; want %q", chunk, err, want)
+					}
+				}
+				if err := response.Body.Close(); err != nil {
+					t.Fatal(err)
+				}
+				select {
+				case <-stopped:
+				case <-time.After(time.Second):
+					t.Fatal("upstream debug request survived client disconnect")
+				}
+			})
+		}
+	})
+
+	t.Run("graph", func(t *testing.T) {
+		const headerBudget = 100 * time.Millisecond
+		for _, tc := range []struct {
+			path string
+			want int
+		}{
+			{"/alloy/api/v0/web/graph", http.StatusOK},
+			{"/alloy/api/v0/web/graph/custom.module", http.StatusOK},
+			{"/alloy/api/v0/web/graph/remotecfg/custom.module/nested.module", http.StatusOK},
+			{"/alloy/graph", http.StatusBadGateway},
+			{"/alloy/api/v0/web/graphical", http.StatusBadGateway},
+			{"/alloy/api/v0/web/remotecfg/components", http.StatusBadGateway},
+		} {
+			t.Run(tc.path, func(t *testing.T) {
+				t.Parallel()
+				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					select {
+					case <-r.Context().Done():
+						return
+					case <-time.After(3 * headerBudget):
+					}
+					_, _ = io.WriteString(w, "[]|;|")
+					w.(http.Flusher).Flush()
+				}))
+				defer upstream.Close()
+				proxy, err := newAlloyProxyWithBudgets(upstream.URL, headerBudget, time.Second)
+				if err != nil {
+					t.Fatal(err)
+				}
+				response := httptest.NewRecorder()
+				proxy.ServeHTTP(response, httptest.NewRequest(http.MethodGet, tc.path+"?window=15", nil))
+				if response.Code != tc.want {
+					t.Fatalf("graph status = %d, want %d", response.Code, tc.want)
+				}
+				if tc.want == http.StatusOK && response.Body.String() != "[]|;|" {
+					t.Fatalf("graph body = %q, want %q", response.Body.String(), "[]|;|")
+				}
+			})
+		}
+	})
+}
+
 func TestAlloyProxyPreservesActiveStreamBeyondServerWriteTimeout(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
