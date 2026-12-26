@@ -101,8 +101,8 @@ sending telemetry. A blank token field keeps the stored token for the test,
 unless you clear it or the App is in Safe mode. The test sends credentials only
 to the destination you entered, so check the URL before testing.
 
-A rejected username or token, an unreachable endpoint and an inconclusive
-response are reported separately. Some services reject a request without
+A rejected username or token, an unreachable or timed-out endpoint and an
+inconclusive response are reported separately. Some services reject a request without
 telemetry before checking credentials. A test does not guarantee that a
 pipeline can send data. It does not inspect manual or Fleet-delivered
 pipelines, or check local scrape targets.

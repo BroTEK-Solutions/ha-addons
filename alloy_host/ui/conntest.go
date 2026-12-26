@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -143,6 +144,9 @@ func probeConnection(ctx context.Context, settings map[string]any, destination s
 	}
 	response, err := connectionTestClient.Do(request)
 	if err != nil {
+		if isTimeoutError(err) {
+			return "timeout"
+		}
 		return "unreachable"
 	}
 	defer response.Body.Close()
@@ -156,4 +160,12 @@ func probeConnection(ctx context.Context, settings map[string]any, destination s
 		// empty write before checking authorisation. Do not treat it as success.
 		return "inconclusive"
 	}
+}
+
+func isTimeoutError(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
 }
