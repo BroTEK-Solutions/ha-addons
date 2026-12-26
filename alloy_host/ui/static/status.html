@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Grafana Alloy status</title>
+  <link rel="stylesheet" href="app.css?v=20261226-status-view">
+</head>
+<body class="status-page">
+  <header>
+    <div>
+      <p class="eyebrow">Home Assistant App</p>
+      <h1>Grafana Alloy</h1>
+      <p>Inspect Alloy status and the component graph.</p>
+    </div>
+    <nav aria-label="Alloy views">
+      <a href="./">Configuration</a>
+      <a class="active" href="status.html" aria-current="page">Alloy status &amp; component graph</a>
+    </nav>
+  </header>
+  <main>
+    <iframe src="alloy/" title="Alloy status and component graph"></iframe>
+  </main>
+</body>
+</html>

@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"html/template"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -77,9 +79,7 @@ func newAlloyProxyWithBudgets(rawURL string, headerBudget, idleBudget time.Durat
 		response.Header.Del("ETag")
 		return nil
 	}
-	proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, _ error) {
-		http.Error(w, "Alloy is not ready", http.StatusBadGateway)
-	}
+	proxy.ErrorHandler = writeAlloyProxyError
 	streamProxy := proxy
 	// Use a separate connection pool: streams must not inherit a read deadline
 	// set by a previous bounded request. Dial and write budgets still apply.
@@ -113,6 +113,69 @@ func isAlloyStreamPath(path string) bool {
 	default:
 		return false
 	}
+}
+
+var alloyRecoveryPage = template.Must(template.New("recovery").Parse(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Alloy is not ready</title>
+  <link rel="stylesheet" href="{{.Root}}app.css?v=20261226-status-view">
+</head>
+<body>
+  <main>
+    <section class="card">
+      <h1>Alloy is not ready</h1>
+      <p>Alloy may still be starting. Try again, or return to Configuration to check its status.</p>
+      <p><a href="{{.Retry}}">Retry</a> · <a href="{{.Root}}" target="_parent">Back to Configuration</a></p>
+    </section>
+  </main>
+</body>
+</html>`))
+
+func writeAlloyProxyError(w http.ResponseWriter, r *http.Request, _ error) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !isAlloyDocumentRequest(r) {
+		http.Error(w, "Alloy is not ready", http.StatusBadGateway)
+		return
+	}
+	// Ingress strips its prefix before forwarding. Use relative references
+	// based on the escaped path so encoded slashes do not change the depth.
+	path := r.URL.EscapedPath()
+	root := strings.Repeat("../", strings.Count(strings.TrimPrefix(path, "/"), "/"))
+	retry := "./" + path[strings.LastIndexByte(path, '/')+1:]
+	if r.URL.RawQuery != "" || r.URL.ForceQuery {
+		retry += "?" + r.URL.RawQuery
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusBadGateway)
+	_ = alloyRecoveryPage.Execute(w, struct{ Root, Retry string }{Root: root, Retry: retry})
+}
+
+func isAlloyDocumentRequest(r *http.Request) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
+	switch r.Header.Get("Sec-Fetch-Dest") {
+	case "document", "iframe", "frame":
+		return true
+	case "": // Older browsers or intermediaries may not send Fetch Metadata.
+		for _, accept := range r.Header.Values("Accept") {
+			for entry := range strings.SplitSeq(accept, ",") {
+				mediaType, params, err := mime.ParseMediaType(entry)
+				if err != nil || mediaType != "text/html" {
+					continue
+				}
+				if q, ok := params["q"]; !ok {
+					return true
+				} else if weight, err := strconv.ParseFloat(q, 64); err == nil && weight > 0 && weight <= 1 {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 type idleProxyConn struct {
