@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/BroTEK-Solutions/ha-addons/compare/hwmon-drivers-v0.3.5...hwmon-drivers-v0.4.0) (2026-12-27)
+
+
+### Features
+
+* report hardware sensor driver problems over optional MQTT ([#545](https://github.com/BroTEK-Solutions/ha-addons/issues/545)) ([270da07](https://github.com/BroTEK-Solutions/ha-addons/commit/270da0740669c79ddf9d349e17de057fa9fcf9c6))
+
 ## [0.3.5](https://github.com/BroTEK-Solutions/ha-addons/compare/hwmon-drivers-v0.3.4...hwmon-drivers-v0.3.5) (2026-12-23)
 
 
