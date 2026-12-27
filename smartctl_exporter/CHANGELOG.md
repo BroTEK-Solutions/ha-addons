@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0](https://github.com/BroTEK-Solutions/ha-addons/compare/smartctl-exporter-v0.1.1...smartctl-exporter-v0.2.0) (2026-12-27)
+
+
+### Features
+
+* allow an explicit type for selected SMART devices ([#556](https://github.com/BroTEK-Solutions/ha-addons/issues/556)) ([98df927](https://github.com/BroTEK-Solutions/ha-addons/commit/98df9270be48c0fae8ffa8bb438a92f4f6ce976d))
+* report hardware sensor driver problems over optional MQTT ([#545](https://github.com/BroTEK-Solutions/ha-addons/issues/545)) ([270da07](https://github.com/BroTEK-Solutions/ha-addons/commit/270da0740669c79ddf9d349e17de057fa9fcf9c6))
+
 ## [0.1.1](https://github.com/BroTEK-Solutions/ha-addons/compare/smartctl-exporter-v0.1.0...smartctl-exporter-v0.1.1) (2026-12-25)
 
 
