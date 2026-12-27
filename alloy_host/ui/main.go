@@ -385,6 +385,12 @@ func applySaved(ctx context.Context, store settingsStore, alloyURL string) error
 			return nil, err
 		}
 		if err := reloadAlloy(ctx, alloyURL); err != nil {
+			// When Alloy is unreachable (for example during crash-loop backoff),
+			// keep the newly written config.alloy and fall back to a restart so
+			// saved fixes take effect instead of reverting to the broken file.
+			if errors.Is(err, errNeedsRestart) {
+				return nil, errNeedsRestart
+			}
 			if restoreErr := os.Rename(old, path); restoreErr != nil {
 				return nil, fmt.Errorf("reload failed and could not restore previous configuration: %w", restoreErr)
 			}
@@ -403,7 +409,10 @@ func reloadAlloy(ctx context.Context, alloyURL string) error {
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
 	if err != nil {
-		return errors.New("Alloy reload failed. The previous file was restored. Check Alloy status before retrying.")
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return errNeedsRestart
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
