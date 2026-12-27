@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.4.0](https://github.com/BroTEK-Solutions/ha-addons/compare/alloy-host-v1.3.0...alloy-host-v1.4.0) (2026-12-27)
+
+
+### Features
+
+* **alloy:** preview configuration and reload compatible changes ([#539](https://github.com/BroTEK-Solutions/ha-addons/issues/539)) ([72ee347](https://github.com/BroTEK-Solutions/ha-addons/commit/72ee34770b621061b3adb03c016292f7a2c41a0f))
+* **alloy:** show component health and check configured destinations ([#536](https://github.com/BroTEK-Solutions/ha-addons/issues/536)) ([9248840](https://github.com/BroTEK-Solutions/ha-addons/commit/9248840f5051b83ec3da8a3b6f66bf19bbb2912d))
+* report hardware sensor driver problems over optional MQTT ([#545](https://github.com/BroTEK-Solutions/ha-addons/issues/545)) ([270da07](https://github.com/BroTEK-Solutions/ha-addons/commit/270da0740669c79ddf9d349e17de057fa9fcf9c6))
+
+
+### Bug Fixes
+
+* **alloy:** classify connection test timeouts distinctly and expand coverage ([#565](https://github.com/BroTEK-Solutions/ha-addons/issues/565)) ([adc8ea8](https://github.com/BroTEK-Solutions/ha-addons/commit/adc8ea8b5b59a752411554069fe49e15b02a7e7b))
+* **alloy:** keep settings and restart navigation predictable ([#529](https://github.com/BroTEK-Solutions/ha-addons/issues/529)) ([b94b562](https://github.com/BroTEK-Solutions/ha-addons/commit/b94b562b5c9718d5cdcff8144e8df8d2691bc838))
+* preserve Alloy streaming and navigation through ingress ([#548](https://github.com/BroTEK-Solutions/ha-addons/issues/548)) ([3946988](https://github.com/BroTEK-Solutions/ha-addons/commit/394698828d53691a04ac49ddf3a0e3c1178b0a89))
+
 ## [1.3.0](https://github.com/BroTEK-Solutions/ha-addons/compare/alloy-host-v1.2.0...alloy-host-v1.3.0) (2026-12-25)
 
 
