@@ -4,7 +4,10 @@
 [![License: MIT](https://img.shields.io/github/license/BroTEK-Solutions/ha-addons)](LICENSE)
 ![Architectures: amd64 | aarch64](https://img.shields.io/badge/architectures-amd64%20%7C%20aarch64-0e7490)
 
-Home Assistant OS Apps (add-ons) from BroTEK for Grafana Cloud observability, private network connectivity, synthetic monitoring and bare-metal hardware telemetry. Every App ships as a signed multi-architecture GHCR image with enforcing AppArmor profiles, Supervisor ingress UIs where applicable, and optional MQTT health sensors in Home Assistant.
+Install Grafana Alloy, monitoring probes and hardware telemetry on Home Assistant OS with
+BroTEK's Home Assistant Apps (formerly add-ons). Use Alloy to send telemetry to Grafana Cloud
+or your own observability stack. The Private Data Source Connect and Synthetic Monitoring Apps
+require Grafana Cloud. The hardware sensor drivers and S.M.A.R.T. disk exporter can run locally.
 
 [![Add repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FBroTEK-Solutions%2Fha-addons)
 
@@ -34,7 +37,8 @@ flowchart LR
     MQTT["Optional MQTT Health Sensors"] --> HA["Home Assistant Entities"]
   end
 
-  ALLOY -->|"Loki / Prometheus / OTLP / Fleet"| GC["Grafana Cloud or Self-Hosted Stack"]
+  ALLOY -->|"Loki / Prometheus / OTLP"| OSS["Self-hosted stack"]
+  ALLOY -->|"Loki / Prometheus / OTLP / Fleet"| GC["Grafana Cloud"]
   PDC -->|"Outbound SSH Tunnel"| GC
   SM -->|"Private Synthetic Checks"| GC
   ALLOY -.-> MQTT
@@ -45,7 +49,7 @@ flowchart LR
 
 ## Key design properties
 
-- **Signed multi-architecture images:** Every App builds for `amd64` and `aarch64` (`amd64` only for `hwmon_drivers`), publishes to GHCR, and verifies manifests before tagging a release.
+- **Signed images:** Each App publishes to GHCR and verifies manifests before tagging a release. Check the table for supported architectures.
 - **Least privilege and AppArmor:** Apps ship with enforcing AppArmor profiles, keep OTLP and status UIs off external interfaces unless explicitly enabled, and never require scanning the host for storage devices.
 - **Ingress-first UX:** Alloy, PDC and Synthetic Monitoring expose status and configuration interfaces through Home Assistant ingress without opening extra host ports.
 - **Optional MQTT health reporting:** Reporter-bearing Apps publish availability and diagnostic entities to Home Assistant via MQTT discovery (enabled by default, cleanly withdrawable via `mqtt_enabled`).
@@ -53,7 +57,7 @@ flowchart LR
 
 ## Install this repository
 
-Use the one-click button above, or add the repository manually:
+Use the one-click button above to add the repository to Home Assistant OS, or follow these steps.
 
 1. In Home Assistant, open **Settings > Apps > App store**.
 2. Open the menu in the top right, choose **Repositories**, and add:
