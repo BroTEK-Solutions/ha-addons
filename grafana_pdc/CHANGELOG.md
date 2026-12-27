@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.5.0](https://github.com/BroTEK-Solutions/ha-addons/compare/grafana-pdc-v1.4.1...grafana-pdc-v1.5.0) (2026-12-27)
+
+
+### Features
+
+* report hardware sensor driver problems over optional MQTT ([#545](https://github.com/BroTEK-Solutions/ha-addons/issues/545)) ([270da07](https://github.com/BroTEK-Solutions/ha-addons/commit/270da0740669c79ddf9d349e17de057fa9fcf9c6))
+* show separate connection checks on the PDC status page ([#558](https://github.com/BroTEK-Solutions/ha-addons/issues/558)) ([a8f04e2](https://github.com/BroTEK-Solutions/ha-addons/commit/a8f04e24fd5b0732c2bb00ced68ec797dbab31c3))
+
 ## [1.4.1](https://github.com/BroTEK-Solutions/ha-addons/compare/grafana-pdc-v1.4.0...grafana-pdc-v1.4.1) (2026-12-25)
 
 
