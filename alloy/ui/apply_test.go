@@ -206,3 +206,89 @@ func TestApplyStartupChangeRestarts(t *testing.T) {
 		})
 	}
 }
+
+func TestApplyUnreachableAlloyPreservesConfigAndRestarts(t *testing.T) {
+	settings := map[string]any{"operation_mode": "local", "loki_url": "https://logs.example/push"}
+	store, path := startupFixture(t, settings)
+	previous, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate Alloy being down (e.g. during s6 crash-loop restart backoff).
+	alloy := httptest.NewServer(http.NotFoundHandler())
+	alloy.Close()
+
+	settings["live_debugging"] = true
+	settings["restart_required"] = true
+	if err := store.Save(settings); err != nil {
+		t.Fatal(err)
+	}
+
+	supervisor := &fakeSupervisor{}
+	handler, err := newAppHandler(store, fakeValidator{}, supervisor, alloy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp := httptest.NewRecorder()
+	handler.ServeHTTP(resp, httptest.NewRequest(http.MethodPost, "/api/apply", nil))
+
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Code != http.StatusAccepted || !supervisor.restarted {
+		t.Fatalf("apply: %d %s restart=%v rolled_back=%v", resp.Code, resp.Body, supervisor.restarted, bytes.Equal(after, previous))
+	}
+	if bytes.Equal(after, previous) || !bytes.Contains(after, []byte("livedebugging")) {
+		t.Fatalf("config.alloy was not preserved with updated configuration")
+	}
+
+	saved, err := store.Load(context.Background())
+	if err != nil || saved["restart_required"] != true {
+		t.Fatalf("settings after restart fallback: %v %v", saved, err)
+	}
+
+	runStartup(t)
+	if startup, err := os.ReadFile(path); err != nil || !bytes.Equal(startup, after) {
+		t.Fatalf("startup differs from preserved config: %v", err)
+	}
+}
+
+func TestApplyCancelledReloadRollsBack(t *testing.T) {
+	settings := map[string]any{"operation_mode": "local", "loki_url": "https://logs.example/push"}
+	store, path := startupFixture(t, settings)
+	previous, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	alloy := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		cancel()
+	}))
+	defer alloy.Close()
+
+	settings["live_debugging"] = true
+	settings["restart_required"] = true
+	if err := store.Save(settings); err != nil {
+		t.Fatal(err)
+	}
+
+	supervisor := &fakeSupervisor{}
+	handler, err := newAppHandler(store, fakeValidator{}, supervisor, alloy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp := httptest.NewRecorder()
+	handler.ServeHTTP(resp, httptest.NewRequest(http.MethodPost, "/api/apply", nil).WithContext(ctx))
+	if resp.Code != http.StatusBadGateway || supervisor.restarted {
+		t.Fatalf("apply: %d %s restart=%v", resp.Code, resp.Body, supervisor.restarted)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(after, previous) {
+		t.Fatalf("cancelled reload did not roll back config.alloy: %v", err)
+	}
+}
