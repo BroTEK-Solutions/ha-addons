@@ -39,7 +39,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up uv
-        uses: rknightion/.github/.github/actions/setup-uv@2a7445a6d28b0e02e7cc315ec42d1e670746f35e # v1.68.0
+        uses: rknightion/.github/.github/actions/setup-uv@cff40208a9ed509eeb4c02535f7557d5cfbc03c2 # v1.69.5
 
       - name: Check pending release state
         id: gate
