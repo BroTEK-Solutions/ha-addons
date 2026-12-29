@@ -78,7 +78,7 @@ const modeListeners = {};
 const modeSelect = { value: "local", checked: false, required: true, disabled: false, addEventListener(event, listener) { modeListeners[event] = listener; } };
 const manualListeners = {};
 const manualToggle = { name: "manual_config_enabled", type: "checkbox", checked: false, dataset: {}, addEventListener(event, listener) { manualListeners[event] = listener; } };
-let previewSaved, seedManual;
+let seedManual;
 const previewPanel = { hidden: true };
 const previewText = { value: "" };
 const manualField = { focus() {}, name: "manual_config", disabled: true, required: false, value: "", dataset: {} };
@@ -244,11 +244,27 @@ const fleetStarterForm = {
   parentElement: fleetContainer,
   querySelectorAll() { return allStarterFields; },
 };
-const saveButton = { type: "submit", disabled: false };
-const testConnectionsButton = { type: "button", disabled: false, addEventListener(_event, listener) { this.click = listener; } };
+function actionButton(type = "button") {
+  let disabled = false;
+  return {
+    type,
+    get disabled() { return disabled; },
+    set disabled(value) {
+      disabled = value;
+      if (value && document.activeElement === this) document.activeElement = document.body;
+    },
+    addEventListener(_event, listener) { this.click = listener; },
+    focus() { document.activeElement = this; },
+    closest(selector) { return selector === "[hidden]" && configHeading.hidden ? configHeading : null; },
+  };
+}
+const previewButton = actionButton();
+const previewSaved = () => previewButton.click();
+const saveButton = actionButton("submit");
+const testConnectionsButton = actionButton();
+const saveRestartButton = actionButton();
+const saveAndRestart = () => saveRestartButton.click();
 const requests = [];
-let saveAndRestart;
-const saveRestartButton = { disabled: false, addEventListener(_event, listener) { saveAndRestart = listener; } };
 // How the mocked api/apply call answers: "accepted" is this service's own
 // reply, "gateway" is the plain 502 Home Assistant ingress synthesizes once
 // Supervisor has stopped the container, and "rejected" is this service reporting
@@ -302,7 +318,7 @@ globalThis.document = {
     if (selector === "#legacy-warning") return legacyWarning;
     if (selector === "#config-preview") return previewPanel;
     if (selector === "#preview-text") return previewText;
-    if (selector === "#preview-config") return { addEventListener(_, fn) { previewSaved = fn; } };
+    if (selector === "#preview-config") return previewButton;
     if (selector === "#seed-manual") return { addEventListener(_, fn) { seedManual = fn; } };
     if (selector === "#manual_config_enabled") return manualToggle;
     if (selector === "#manual-config-panel") return manualPanel;
@@ -325,6 +341,7 @@ globalThis.document = {
   querySelectorAll(selector) {
     if (selector === "button") {
       return [
+        previewButton,
         saveButton,
         saveRestartButton,
         testConnectionsButton,
@@ -890,6 +907,31 @@ try {
   statusFixture = healthyStatus;
   await bootFreshApp();
 
+  // Keyboard activation starts with focus on the action. Native disabling in
+  // the fixture blurs it just as a browser would; a second event must not submit.
+  for (const [label, button, activate, url, method] of [
+    ["Preview", previewButton, previewSaved, "api/preview", "GET"],
+    ["Test connections", testConnectionsButton, () => testConnectionsButton.click(), "api/test-connections", "POST"],
+    ["Save", saveButton, () => formListeners.submit({ preventDefault() {} }), "api/config", "POST"],
+    ["Save & apply", saveRestartButton, saveAndRestart, "api/apply", "POST"],
+  ]) {
+    const before = requests.length;
+    button.focus();
+    activate();
+    activate();
+    await settle();
+    assert.equal(document.activeElement, button, `${label} must keep or restore focus after success`);
+    assert.equal(requests.slice(before).filter((request) => request.url === url && request.method === method).length, 1,
+      `${label} must ignore repeat activation while busy`);
+  }
+
+  // A completion must not move focus back if the operator has already tabbed on.
+  previewButton.focus();
+  previewSaved();
+  configStepHeading.focus();
+  await settle();
+  assert.equal(document.activeElement, configStepHeading, "completion must not steal focus from another control");
+
   // Save changes; server now returns restart_required: true on reload.
   configFixture = {
     ...configFixture,
@@ -921,6 +963,13 @@ try {
   assert.equal(saveRestartButton.disabled, true, "AC3: Save & restart button must stay disabled while probing");
   assert.equal(saveButton.disabled, true, "AC3: Save button must stay disabled while probing");
   assert.equal(reloadCount, 0, "AC3: must not reload before restart completes");
+  const beforeRepeatedActions = requests.length;
+  saveAndRestart();
+  formListeners.submit({ preventDefault() {} });
+  previewSaved();
+  testConnectionsButton.click();
+  await settle();
+  assert.equal(requests.length, beforeRepeatedActions, "actions must not issue requests while a restart probe owns the lock");
 
   // First probe still sees restart_required=true without outage -> keep waiting.
   assert.equal(await runNextFakeTimer(), true, "AC3: a recovery probe must be scheduled");
@@ -1323,6 +1372,13 @@ try {
   await bootFreshApp();
   assert.equal(configHeading.hidden, false, "#520: another reload must stay on Fleet settings");
   assert.equal(fleetStarterForm.hidden, true, "#520: the restart must not open the starter more than once");
+
+  restartOutcome = "reloaded";
+  saveRestartButton.focus();
+  saveAndRestart();
+  await settle();
+  assert.equal(fleetStarterForm.hidden, false, "a healthy Fleet hot reload must open the starter");
+  assert.equal(document.activeElement, starterStepHeading, "if hot apply hides its button, focus must follow to the Fleet starter heading");
 
   // AC3: legacy-hybrid choosing a mode and clicking Continue focuses config step heading.
   configFixture = {
