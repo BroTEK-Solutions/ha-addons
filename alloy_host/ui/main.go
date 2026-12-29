@@ -90,8 +90,13 @@ func newAppHandlerWithReferences(store settingsStore, validator candidateValidat
 	if err != nil {
 		return nil, err
 	}
+	supportBundle, err := newSupportBundleDownload(alloyURL, 40*time.Second, 32<<20)
+	if err != nil {
+		return nil, err
+	}
 	mux := http.NewServeMux()
 	mux.Handle("/alloy/", proxy)
+	mux.Handle("POST /support-bundle", supportBundle)
 	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")

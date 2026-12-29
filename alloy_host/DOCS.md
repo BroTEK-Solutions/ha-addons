@@ -422,6 +422,18 @@ unexpectedly, S6 waits 30 seconds before restarting it while the Web UI remains
 available; **Alloy status & component graph** reports an upstream error until
 Alloy is ready again.
 
+### Support bundle
+
+In **Open Web UI > Alloy status**, expand **Support bundle**, read and acknowledge
+the warning, then choose **Download support bundle**. The ZIP contains Alloy
+configuration, including hand-written additions, as well as logs, metrics and
+profiles. Treat it as sensitive: review it and remove private data before sharing.
+
+The download works only through Home Assistant ingress and requires a running
+Alloy collector. It does not expose Alloy's other management endpoints. The App
+allows 40 seconds for collection and transfer and caps the ZIP at 32 MiB. If the
+browser reports an interrupted download, discard the partial file.
+
 ## Home Assistant entities over MQTT
 
 **MQTT health reporting** (`mqtt_enabled`) on the Home Assistant **Configuration**
