@@ -12,28 +12,16 @@ WORKDIR /src
 COPY reporter/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ha-reporter .
 
+FROM grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74 AS alloy-source
+
 FROM ${BUILD_FROM}
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl bash jq unzip ca-certificates \
+    curl bash jq ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-ARG TARGETARCH
-# The Alloy version lives here and nowhere else. The test suite parses it out of
-# this file so the validation container always matches the shipped binary.
-RUN set -eux; \
-    # renovate: datasource=github-releases depName=grafana/alloy
-    ALLOY_VERSION="1.23.0"; \
-    case "${TARGETARCH}" in \
-        amd64)  ARCH="linux-amd64" ;; \
-        arm64) ARCH="linux-arm64" ;; \
-        *) echo "Unsupported arch: ${TARGETARCH}"; exit 1 ;; \
-    esac; \
-    curl -fsSL "https://github.com/grafana/alloy/releases/download/v${ALLOY_VERSION}/alloy-${ARCH}.zip" -o /tmp/alloy.zip; \
-    unzip /tmp/alloy.zip -d /tmp/alloy-extract; \
-    mv /tmp/alloy-extract/alloy-${ARCH} /usr/bin/alloy; \
-    chmod +x /usr/bin/alloy; \
-    rm -rf /tmp/alloy.zip /tmp/alloy-extract
+COPY --from=alloy-source /bin/alloy /usr/bin/alloy
+RUN /usr/bin/alloy --version
 
 COPY rootfs /
 COPY --from=ui-builder /out/alloy-ui /usr/bin/alloy-ui

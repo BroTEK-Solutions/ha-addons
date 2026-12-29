@@ -1119,7 +1119,9 @@ def check_generated_alloy_dockerfile_renovate() -> None:
         if ignored(dockerfile):
             fail(f"Renovate must manage {dockerfile}")
         content = (ROOT / dockerfile).read_text()
-        stage = re.search(r"^FROM grafana/alloy:v\S+@sha256:[0-9a-f]{64} AS (\S+)$", content, re.MULTILINE)
+        stage = re.search(
+            r"^FROM grafana/alloy:v\S+@sha256:[0-9a-f]{64} AS (\S+)$", content, re.MULTILINE
+        )
         if not stage:
             fail(f"{dockerfile} must pin the Grafana Alloy image by tag and digest")
         if f"COPY --from={stage[1]} /bin/alloy /usr/bin/alloy" not in content.splitlines():
