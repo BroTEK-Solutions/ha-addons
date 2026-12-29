@@ -1,4 +1,4 @@
-ARG BUILD_FROM=ghcr.io/home-assistant/base-debian:bookworm@sha256:50b61b60c3b2bb5ac553ec531e7bc0414b5cfd68938cb24bf9b1d0eb9b83efbb
+ARG BUILD_FROM=ghcr.io/home-assistant/base-debian:bookworm@sha256:d2470c1d7d1a10a774a21dd97f23140abd7d398d82e1cf5e1f744dfad9db2fe6
 
 FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS ui-builder
 
