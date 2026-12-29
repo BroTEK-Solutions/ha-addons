@@ -1109,26 +1109,21 @@ def check_generated_alloy_dockerfile_renovate() -> None:
     def ignored(path: str) -> bool:
         return any(fnmatch(path, pattern) for pattern in ignore)
 
-    if ignored("alloy_host/Dockerfile"):
-        fail("Renovate must manage alloy_host/Dockerfile beside alloy/Dockerfile")
+    if "dockerfile" not in config.get("enabledManagers", ["dockerfile"]):
+        fail("Renovate must manage Dockerfile image references")
     for path in sorted((ROOT / "alloy_host").rglob("*")):
         relative = path.relative_to(ROOT).as_posix()
         if path.is_file() and path.parent != ROOT / "alloy_host" and not ignored(relative):
             fail(f"Renovate must ignore the generated file {relative}")
-    alloy_manager = next(
-        (
-            manager
-            for manager in config.get("customManagers", [])
-            if any("ALLOY_VERSION" in pattern for pattern in manager.get("matchStrings", []))
-        ),
-        None,
-    )
-    if alloy_manager is None:
-        fail("Renovate must track the Alloy release pinned in the Dockerfiles")
-    patterns = [pattern.strip("/") for pattern in alloy_manager.get("managerFilePatterns", [])]
     for dockerfile in ("alloy/Dockerfile", "alloy_host/Dockerfile"):
-        if not any(re.search(pattern, dockerfile) for pattern in patterns):
-            fail(f"the Alloy release manager must update {dockerfile}")
+        if ignored(dockerfile):
+            fail(f"Renovate must manage {dockerfile}")
+        content = (ROOT / dockerfile).read_text()
+        stage = re.search(r"^FROM grafana/alloy:v\S+@sha256:[0-9a-f]{64} AS (\S+)$", content, re.MULTILINE)
+        if not stage:
+            fail(f"{dockerfile} must pin the Grafana Alloy image by tag and digest")
+        if f"COPY --from={stage[1]} /bin/alloy /usr/bin/alloy" not in content.splitlines():
+            fail(f"{dockerfile} must install Alloy from its image stage")
 
 
 if __name__ == "__main__":
