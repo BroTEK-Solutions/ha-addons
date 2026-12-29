@@ -316,7 +316,7 @@ def check_required_job_outcomes(jobs: dict, prerequisites: set[str]) -> None:
 
 
 def check_publication_concurrency(caller: dict) -> None:
-    """Constrain the one queue key the pinned actionlint cannot yet validate."""
+    """Validate publication concurrency and ensure workflow lint uses no ignore exemptions."""
     expected = {
         "group": "${{ github.event_name == 'pull_request' && format('build-apps-pr-{0}', github.ref) || 'app-publication' }}",
         "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
@@ -348,19 +348,15 @@ def check_publication_concurrency(caller: dict) -> None:
         (i for i, step in enumerate(steps) if step.get("name") == "Run actionlint"), -1
     )
     if lint_job.get("if") or lint_job.get("continue-on-error") or not 0 <= guard_index < lint_index:
-        fail("the mandatory queue guard must precede the local actionlint compatibility exception")
+        fail("the mandatory queue guard must precede workflow lint")
     for index in (guard_index, lint_index):
         if steps[index].get("if") or steps[index].get("continue-on-error"):
-            fail("queue validation and actionlint must not skip or tolerate failures")
+            fail("queue validation and workflow lint must not skip or tolerate failures")
     lint_script = steps[lint_index]["run"]
-    exact_queue_exception = (
-        """known_queue='^unexpected key "queue" for "concurrency" section\\. expected one of '\n"""
-        """known_queue+='"cancel-in-progress", "group"$' """.rstrip()
-    )
-    if exact_queue_exception not in lint_script:
-        fail("actionlint may exempt only its exact obsolete queue-key diagnostic")
-    if set(re.findall(r"-ignore\s+(\S+)", lint_script)) != {'"$known_runner"', '"$known_queue"'}:
-        fail("actionlint must not ignore additional diagnostics")
+    if "arbitre --profile correctness --color=always" not in lint_script:
+        fail("workflow lint must run arbitre --profile correctness --color=always")
+    if re.search(r"(^|\s)(-ignore|--ignore|-i|--no-ignores)\b", lint_script):
+        fail("workflow lint must not ignore diagnostics")
 
 
 def check_queued_publication_selection(caller: dict) -> None:

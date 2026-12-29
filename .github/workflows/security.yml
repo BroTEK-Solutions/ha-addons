@@ -1,7 +1,8 @@
 name: Security and workflow lint
 
-# Security scans use shared reusables. Actionlint temporarily runs locally
-# because its pinned parser predates the supported publication queue setting.
+# Security scans use shared reusables. Workflow lint runs arbitre locally
+# because the pinned shared reusable still runs actionlint 1.7.12, which
+# predates the supported publication queue setting.
 # Reusables are pinned to a release SHA, as the
 # fleet requires (zizmor fails a reintroduced floating @main).
 
@@ -15,10 +16,10 @@ on:
 permissions: {}
 
 jobs:
-  # Copy of the pinned v1.25.31 reusable, with one guarded compatibility exception.
-  # Restore the shared call when its actionlint supports concurrency.queue.
+  # Runs arbitre 3.2.0 --profile correctness directly so concurrency.queue and
+  # ubuntu-26.04 are validated natively with no ignore exemptions. Restore the
+  # shared call once rknightion/.github switches to arbitre.
   # https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
-  # https://github.com/rhysd/actionlint/pull/654
   actionlint:
     name: Run actionlint
     runs-on: ubuntu-latest
@@ -52,34 +53,51 @@ jobs:
       - name: Run actionlint
         shell: bash
         env:
-          ACTIONLINT_VERSION: 1.7.12
-          ACTIONLINT_LINUX_AMD64_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          ARBITRE_VERSION: 3.2.0
+          ARBITRE_LINUX_AMD64_SHA256: 6773f6aa86ec80d1a613f2b5e27e93ba54100581e36499bdffa4df9325d055f3
+          ARBITRE_LINUX_ARM64_SHA256: 3e2674a588bcec47047b0a722b144e0712b04f93f629ad6ee4b0234356c37894
+          ARBITRE_LINUX_AMD64_BIN_SHA256: 8426d63c5c2cb69fbe6409685f76f45595321d6850953b9fdd15175c10517065
+          ARBITRE_LINUX_ARM64_BIN_SHA256: b29687d486680c60fbd9157bacdbd12ceef3e4d36011541faefd18908561b64a
           RUNNER_ARCH: ${{ runner.arch }}
           RUNNER_OS: ${{ runner.os }}
         run: |
-          # actionlint 1.7.12 predates this official hosted runner (upstream #682).
-          # Keep caller config intact and exempt only this exact label diagnostic.
-          known_runner='^label "ubuntu-26\.04" is unknown\.'
-          # Only this diagnostic is obsolete. The preceding contract validates
-          # the sole permitted queue location, value and cancellation policy.
-          known_queue='^unexpected key "queue" for "concurrency" section\. expected one of '
-          known_queue+='"cancel-in-progress", "group"$'
-          if command -v actionlint >/dev/null 2>&1; then
-            installed_version="$(actionlint -version | sed -n '1{s/^v//;p;}')"
-            if [ "${installed_version}" != "${ACTIONLINT_VERSION}" ]; then
-              printf 'actionlint version mismatch: installed=%s expected=%s\n' \
-                "${installed_version:-<unknown>}" "${ACTIONLINT_VERSION}" >&2
+          if command -v arbitre >/dev/null 2>&1; then
+            installed_version="$(arbitre --version | sed -n '1{s/^v//;p;}')"
+            if [ "${installed_version}" != "${ARBITRE_VERSION}" ]; then
+              printf 'arbitre version mismatch: installed=%s expected=%s\n' \
+                "${installed_version:-<unknown>}" "${ARBITRE_VERSION}" >&2
               exit 1
             fi
-            actionlint -color -ignore "$known_runner" -ignore "$known_queue"
+            arbitre --profile correctness --color=always
           else
-            if [ "${RUNNER_OS}" != "Linux" ] || [ "${RUNNER_ARCH}" != "X64" ]; then
-              printf 'actionlint is not on PATH and no fallback artifact exists for os=%s arch=%s\n' \
+            if [ "${RUNNER_OS}" != "Linux" ]; then
+              printf 'arbitre is not on PATH and no fallback artifact exists for os=%s arch=%s\n' \
                 "${RUNNER_OS}" "${RUNNER_ARCH}" >&2
               exit 1
             fi
-            archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+            case "${RUNNER_ARCH}" in
+              X64)
+                arch=amd64
+                tar_sha256="${ARBITRE_LINUX_AMD64_SHA256}"
+                bin_sha256="${ARBITRE_LINUX_AMD64_BIN_SHA256}"
+                ;;
+              ARM64)
+                arch=arm64
+                tar_sha256="${ARBITRE_LINUX_ARM64_SHA256}"
+                bin_sha256="${ARBITRE_LINUX_ARM64_BIN_SHA256}"
+                ;;
+              *)
+                printf 'arbitre is not on PATH and no fallback artifact exists for os=%s arch=%s\n' \
+                  "${RUNNER_OS}" "${RUNNER_ARCH}" >&2
+                exit 1
+                ;;
+            esac
+            scratch="$(mktemp -d)"
+            trap 'rm -rf "${scratch}"' EXIT
+            archive="${scratch}/arbitre_${ARBITRE_VERSION}_linux_${arch}.tar.gz"
             curl \
+              --proto '=https' \
+              --proto-redir '=https' \
               --retry 5 \
               --retry-all-errors \
               --retry-delay 2 \
@@ -88,10 +106,11 @@ jobs:
               --silent \
               --location \
               --output "${archive}" \
-              "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
-            printf '%s  %s\n' "${ACTIONLINT_LINUX_AMD64_SHA256}" "${archive}" | sha256sum --check --strict
-            tar -xzf "${archive}" actionlint
-            ./actionlint -color -ignore "$known_runner" -ignore "$known_queue"
+              "https://github.com/jdx/arbitre/releases/download/v${ARBITRE_VERSION}/arbitre_${ARBITRE_VERSION}_linux_${arch}.tar.gz"
+            printf '%s  %s\n' "${tar_sha256}" "${archive}" | sha256sum --check --strict
+            tar -xzf "${archive}" -C "${scratch}" arbitre
+            printf '%s  %s\n' "${bin_sha256}" "${scratch}/arbitre" | sha256sum --check --strict
+            "${scratch}/arbitre" --profile correctness --color=always
           fi
 
   # Actions security audit: unpinned refs, over-broad permissions, credential
