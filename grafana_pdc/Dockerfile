@@ -12,7 +12,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -buildid=" -o /o
 
 FROM grafana/pdc-agent:0.0.72@sha256:c457095a77f4272c255d7a1c267283621d88ca32bfbd29172ab1f12daa8e8d53 AS pdc-source
 
-FROM ghcr.io/home-assistant/base:3.24@sha256:5021aac8a4b7f2a1397e23a9749dfe9f736463ffa471df6b200216c68d530fe6
+FROM ghcr.io/home-assistant/base:3.25@sha256:819f73d679a1b47a63b600c367c9c7c811326b0fc40e45aceafbc177b8ea39cd
 
 # The digest pins the HA base and Alpine release. Apply security updates from
 # that release on every rebuild, and keep OpenSSH as a virtual package so its
