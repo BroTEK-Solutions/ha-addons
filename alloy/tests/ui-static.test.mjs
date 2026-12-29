@@ -1322,20 +1322,32 @@ try {
   assert.equal(globalThis.document.activeElement, configStepHeading, "AC1/AC3 (fleet): Continue must focus config step heading");
   assert.equal(configStepHeadingFocuses, 1, "AC1 (fleet): config step heading must be focused once");
 
+  const savedFleetConfig = {
+    options: { operation_mode: "fleet", fleet_url: "https://fleet.example", fleet_username: "123" },
+    secrets: { gcloud_rw_api_key: true }, mode: "fleet", mode_configured: true, legacy_hybrid: false, restart_required: false,
+  };
   // AC2: Reload after Save (without restart) must not move focus to a step heading.
+  // The GET after a successful POST reads the saved mode, not the unconfigured boot fixture.
+  fleetUrlField.value = savedFleetConfig.options.fleet_url;
+  fleetUsernameField.value = savedFleetConfig.options.fleet_username;
+  configPostOverride = async () => {
+    configFixture = { ...savedFleetConfig, restart_required: true };
+    return { ok: true, json: async () => ({ message: "saved" }) };
+  };
+  const savesBeforeFocusCheck = configSaves().length;
   resetHeadingFocusCounts();
   globalThis.document.activeElement = saveButton;
   formListeners.submit({ preventDefault() {} });
   await settle();
+  configPostOverride = null;
+  assert.equal(configSaves().length, savesBeforeFocusCheck + 1, "AC2: Save must submit the configuration");
+  assert.equal(JSON.parse(configSaves().at(-1).body).options.operation_mode, "fleet", "AC2: Save must submit the selected mode");
   assert.equal(globalThis.document.activeElement, saveButton, "AC2: reload after Save must not move focus to step heading");
   assert.equal(configStepHeadingFocuses, 0, "AC2: reload after Save must not call config heading focus");
   assert.equal(modeStepHeadingFocuses, 0, "AC2: reload after Save must not call mode heading focus");
 
   // #520: A normal visit opens Fleet settings. Only this page's Save & restart opens the starter once.
-  configFixture = {
-    options: { operation_mode: "fleet", fleet_url: "https://fleet.example", fleet_username: "123" },
-    secrets: { gcloud_rw_api_key: true }, mode: "fleet", mode_configured: true, legacy_hybrid: false, restart_required: false,
-  };
+  configFixture = savedFleetConfig;
   statusFixture = {
     alloy_ready: true, alloy_healthy: true, safe_mode: false, manual_override: false,
     recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false },
