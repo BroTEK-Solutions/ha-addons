@@ -295,7 +295,7 @@ const restartResponses = {
 const settingsRecovery = { hidden: true };
 const confirmSettingsRecovery = { checked: false, addEventListener(_event, handler) { this.onChange = handler; } };
 const recoverSettingsButton = { disabled: true, addEventListener(_event, handler) { this.onClick = handler; } };
-let recoveryRequested = false;
+let recoveryResponseOverride = null;
 let settingsUnreadable = false;
 form.reset = () => { manualToggle.checked = false; manualField.value = ""; };
 
@@ -440,9 +440,9 @@ globalThis.fetch = async (url, options = {}) => {
     return { ok: false, json: async () => ({ message: "Saved settings cannot be read" }) };
   }
   if (url === "api/recover") {
-    recoveryRequested = true;
-    settingsUnreadable = false;
-    return { ok: true, json: async () => ({ message: "Previous settings archived" }) };
+    const response = await (recoveryResponseOverride ?? { ok: true, json: async () => ({ message: "Previous settings archived" }) });
+    if (response.ok) settingsUnreadable = false;
+    return response;
   }
   return {
     ok: true,
@@ -723,9 +723,44 @@ assert.equal(recoverSettingsButton.disabled, true, "recovery requires explicit c
 confirmSettingsRecovery.checked = true;
 confirmSettingsRecovery.onChange();
 assert.equal(recoverSettingsButton.disabled, false);
+
+const recoveryPosts = () => requests.filter(({ url, method }) => url === "api/recover" && method === "POST");
+const beforeRecovery = recoveryPosts().length;
+let finishRecovery;
+recoveryResponseOverride = new Promise((resolve) => { finishRecovery = resolve; });
 recoverSettingsButton.onClick();
-await new Promise((resolve) => setTimeout(resolve, 0));
-assert.equal(recoveryRequested, true, "recovery button must call the recovery API");
+assert.equal(recoverSettingsButton.disabled, true, "submitting recovery must disable the button");
+confirmSettingsRecovery.checked = false;
+confirmSettingsRecovery.onChange();
+confirmSettingsRecovery.checked = true;
+confirmSettingsRecovery.onChange();
+assert.equal(recoverSettingsButton.disabled, true, "recovery must stay disabled when confirmation is rechecked while pending");
+recoverSettingsButton.onClick(); // Deliver a click even while the button is disabled.
+assert.deepEqual(recoveryPosts().slice(beforeRecovery).map(({ body }) => JSON.parse(body)), [{ confirm: true }],
+  "a pending recovery must reject repeat clicks");
+finishRecovery({ ok: false, json: async () => ({ message: "Could not archive settings" }) });
+await settle();
+assert.equal(notice.className, "error", "failed recovery must report the error");
+assert.match(notice.textContent, /Could not archive settings/);
+assert.equal(recoverSettingsButton.disabled, false, "failed recovery must allow a retry if still confirmed");
+
+recoveryResponseOverride = null;
+let finishRecoveryReload;
+const recoveryReload = new Promise((resolve) => { finishRecoveryReload = resolve; });
+configGetOverride = () => recoveryReload;
+recoverSettingsButton.onClick();
+await settle();
+assert.equal(recoveryPosts().length, beforeRecovery + 2, "recovery must accept a retry after failure");
+confirmSettingsRecovery.checked = false;
+confirmSettingsRecovery.onChange();
+confirmSettingsRecovery.checked = true;
+confirmSettingsRecovery.onChange();
+assert.equal(recoverSettingsButton.disabled, true, "recovery must stay disabled while refreshing the reset settings");
+await previewSaved();
+assert.equal(recoverSettingsButton.disabled, true, "another action must not unlock pending recovery");
+configGetOverride = null;
+finishRecoveryReload({ ok: true, json: async () => ({ options: {}, secrets: {} }) });
+await settle();
 assert.equal(confirmSettingsRecovery.checked, false, "successful recovery must clear confirmation");
 assert.equal(recoverSettingsButton.disabled, true, "successful recovery must prevent accidental repeated resets");
 assert.match(notice.textContent, /Previous settings archived/);
