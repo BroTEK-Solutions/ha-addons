@@ -33,6 +33,7 @@ let configApplied = false;
 let fleetConfigApplied = false;
 let restartRequired = false;
 let restarting = false;
+let actionInFlight = false;
 let safeMode = false;
 let alloyReady = false;
 let alloyHealthy = false;
@@ -329,9 +330,28 @@ const RESTART_PROBE_TIMEOUT_MS = 60000;
 const PROBE_REQUEST_TIMEOUT_MS = 4000;
 
 function setButtonsDisabled(disabled) {
-  document.querySelectorAll("button").forEach((button) => { button.disabled = disabled; });
+  actionInFlight = disabled;
+  const active = document.activeElement;
+  let focusedButton = null;
+  document.querySelectorAll("button").forEach((button) => {
+    if (disabled && button === active && !button.disabled) focusedButton = button;
+    button.disabled = disabled;
+  });
   if (!disabled) {
     recoverSettingsButton.disabled = !confirmSettingsRecovery.checked;
+  }
+  return focusedButton;
+}
+
+function finishButtonAction(focusedButton) {
+  setButtonsDisabled(false);
+  // Restore focus lost to native disabling, not focus the operator moved.
+  if (!focusedButton || document.activeElement !== document.body) return;
+  if (focusedButton.closest("[hidden]")) {
+    // A successful Fleet apply can open the starter and hide Step 2.
+    focusWizardStepHeading(wizardStep);
+  } else {
+    focusedButton.focus();
   }
 }
 
@@ -403,9 +423,9 @@ function reconnectWhileRestarting(observedOutage, openFleetStarter) {
 }
 
 async function save(restart) {
-  if (restarting || !reportSavedFormValidity()) return false;
+  if (actionInFlight || restarting || !reportSavedFormValidity()) return false;
   setNotice("Validating and saving…");
-  setButtonsDisabled(true);
+  const focusedButton = setButtonsDisabled(true);
   let keepButtonsDisabled = false;
   try {
     const payload = serialize();
@@ -461,21 +481,24 @@ async function save(restart) {
     setNotice(error.message, "error", { focus: true });
     return false;
   } finally {
-    if (!keepButtonsDisabled) {
-      setButtonsDisabled(false);
+    if (keepButtonsDisabled) {
+      // The reconnect probe now owns the lock through `restarting`.
+      actionInFlight = false;
+    } else {
+      finishButtonAction(focusedButton);
     }
   }
 }
 
 async function testConnections() {
-  if (restarting || testConnectionsButton.disabled || !reportSavedFormValidity()) return;
+  if (actionInFlight || restarting || testConnectionsButton.disabled || !reportSavedFormValidity()) return;
   const payload = serialize();
   if (payload.options.manual_config_enabled) {
     setNotice("Connection tests are only available for Fleet and Local destination settings.", "error", { focus: true });
     return;
   }
   setNotice("Testing connections…");
-  setButtonsDisabled(true);
+  const focusedButton = setButtonsDisabled(true);
   try {
     const response = await fetch("api/test-connections", {
       method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -497,7 +520,7 @@ async function testConnections() {
   } catch {
     setNotice("Could not test connections. Check the selected mode and destination settings.", "error", { focus: true });
   } finally {
-    setButtonsDisabled(false);
+    finishButtonAction(focusedButton);
   }
 }
 
@@ -583,8 +606,9 @@ wizardStarterReopen?.addEventListener("click", () => {
   focusWizardStepHeading("starter");
 });
 document.querySelector("#preview-config").addEventListener("click", async () => {
+  if (actionInFlight || restarting) return;
   previewPanel.hidden = true;
-  setButtonsDisabled(true);
+  const focusedButton = setButtonsDisabled(true);
   setNotice("Generating preview…");
   try {
     const response = await fetch("api/preview", { cache: "no-store", headers: { Accept: "application/json" } });
@@ -596,7 +620,7 @@ document.querySelector("#preview-config").addEventListener("click", async () => 
   } catch (error) {
     setNotice(error.message, "error", { focus: true });
   } finally {
-    setButtonsDisabled(false);
+    finishButtonAction(focusedButton);
   }
 });
 document.querySelector("#seed-manual").addEventListener("click", () => {
