@@ -19,6 +19,14 @@
     </nav>
   </header>
   <main>
+    <details class="card">
+      <summary>Support bundle</summary>
+      <p id="support-bundle-warning">This archive contains Alloy configuration (including hand-written additions), logs, metrics and profiles. It may contain credentials or other private data. Review it before sharing.</p>
+      <form action="support-bundle" method="post">
+        <label class="switch"><input type="checkbox" name="confirm" value="yes" required aria-describedby="support-bundle-warning"> I understand the archive may contain private data.</label>
+        <button type="submit">Download support bundle</button>
+      </form>
+    </details>
     <iframe src="alloy/" title="Alloy status and component graph"></iframe>
   </main>
 </body>
