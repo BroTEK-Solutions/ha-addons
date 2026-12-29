@@ -34,6 +34,7 @@ let fleetConfigApplied = false;
 let restartRequired = false;
 let restarting = false;
 let actionInFlight = false;
+let recoveryInFlight = false;
 let safeMode = false;
 let alloyReady = false;
 let alloyHealthy = false;
@@ -115,9 +116,15 @@ async function loadStatus({ poll = true } = {}) {
   if (poll) scheduleFleetHealthPoll();
 }
 
+function recoveryDisabled() {
+  return actionInFlight || recoveryInFlight || !confirmSettingsRecovery.checked;
+}
+
 async function recoverSettings() {
-  if (!confirmSettingsRecovery.checked) return;
+  if (recoveryDisabled()) return;
+  recoveryInFlight = true;
   recoverSettingsButton.disabled = true;
+  let recovered = false;
   try {
     const response = await fetch("api/recover", {
       method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -125,7 +132,7 @@ async function recoverSettings() {
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.message || "Could not recover saved settings");
-    confirmSettingsRecovery.checked = false;
+    recovered = true;
     // Clear fields absent from the empty store too, so stale values in an
     // already loaded form cannot accidentally repopulate the reset settings.
     form.reset();
@@ -135,7 +142,10 @@ async function recoverSettings() {
   } catch (error) {
     setNotice(error.message, "error", { focus: true });
   } finally {
-    recoverSettingsButton.disabled = !confirmSettingsRecovery.checked;
+    // A successful reset consumes confirmation even if it changed during refresh.
+    if (recovered) confirmSettingsRecovery.checked = false;
+    recoveryInFlight = false;
+    recoverSettingsButton.disabled = recoveryDisabled();
   }
 }
 
@@ -338,7 +348,7 @@ function setButtonsDisabled(disabled) {
     button.disabled = disabled;
   });
   if (!disabled) {
-    recoverSettingsButton.disabled = !confirmSettingsRecovery.checked;
+    recoverSettingsButton.disabled = recoveryDisabled();
   }
   return focusedButton;
 }
@@ -662,7 +672,7 @@ testConnectionsButton.addEventListener("click", () => { void testConnections(); 
 document.querySelector("#generate-fleet-reference").addEventListener("click", () => { void generateFleetReference(); });
 document.querySelector("#download-fleet-reference").addEventListener("click", downloadFleetReference);
 confirmSettingsRecovery.addEventListener("change", () => {
-  recoverSettingsButton.disabled = !confirmSettingsRecovery.checked;
+  recoverSettingsButton.disabled = recoveryDisabled();
 });
 recoverSettingsButton.addEventListener("click", () => { void recoverSettings(); });
 function linkFormHelpDescriptions() {
