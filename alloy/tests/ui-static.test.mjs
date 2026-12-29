@@ -383,6 +383,7 @@ globalThis.sessionStorage = {
   removeItem(key) { storedSessionValues.delete(key); },
 };
 let statusFixture = null;
+let statusGetError = null;
 let configGetOverride = null;
 let configPostOverride = null;
 const rawSetTimeout = globalThis.setTimeout;
@@ -410,6 +411,7 @@ function clearBackgroundTimers() {
 globalThis.fetch = async (url, options = {}) => {
   requests.push({ url, method: options.method || "GET", body: options.body });
   if (url === "api/preview") return { ok: true, json: async () => ({ config: 'logging { level = "info" }\n' }) };
+  if (url === "api/status" && statusGetError) throw statusGetError;
   if (url === "api/apply") return restartResponses[restartOutcome];
   if (url === "api/config" && options.method !== "POST" && configGetOverride) {
     return configGetOverride();
@@ -866,6 +868,27 @@ try {
   assert.match(notice.textContent, /Loki: check the username and token\. Tempo: connection accepted\. Pyroscope: timed out\./);
   assert.equal(testConnectionsButton.disabled, false, "connection test button must unlock after results");
   secretField.value = "";
+
+  // Hot reload can change component health even though startup polling stopped.
+  const healthyStatus = statusFixture;
+  const statusRequests = () => requests.filter(({ url }) => url === "api/status").length;
+  restartOutcome = "reloaded";
+  statusFixture = { ...healthyStatus, alloy_healthy: false, alloy_health_detail: "unhealthy components: loki.write" };
+  saveAndRestart();
+  await settle();
+  assert.match(runtimeStatus.textContent, /unhealthy components: loki\.write/, "hot reload must show fresh runtime health");
+  assert.equal(fakeTimers.size, 0, "hot reload must not start continuous health polling");
+
+  const beforeFailedStatus = statusRequests();
+  statusGetError = new Error("status unavailable");
+  saveAndRestart();
+  await settle();
+  statusGetError = null;
+  assert.equal(statusRequests(), beforeFailedStatus + 1, "hot reload must attempt to refresh runtime status");
+  assert.equal(notice.className, "success", "a failed status refresh must not report a failed hot reload");
+  assert.match(notice.textContent, /reloaded without restarting/);
+  statusFixture = healthyStatus;
+  await bootFreshApp();
 
   // Save changes; server now returns restart_required: true on reload.
   configFixture = {
