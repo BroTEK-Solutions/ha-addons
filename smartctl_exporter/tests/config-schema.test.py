@@ -32,11 +32,15 @@ TRANSLATIONS = ADDON / "translations" / "en.yaml"
 EXPECTED_OPTIONS: dict[str, object] = {
     "devices": [],
     "device_types": [],
+    "powermode_check": "standby",
+    "log_level": "info",
     "mqtt_enabled": True,
 }
 EXPECTED_SCHEMA: dict[str, object] = {
     "devices": ["device"],
     "device_types": ["str?"],
+    "powermode_check": "list(never|sleep|standby|idle)",
+    "log_level": "list(debug|info|warn|error)",
     "mqtt_enabled": "bool",
 }
 
@@ -59,8 +63,11 @@ def validate(typ: object, value: object) -> object:
         raise AssertionError(f"unsupported schema type: {typ!r}")  # noqa: TRY004
     if value is None:
         raise vol.Invalid("missing required option")
-    if RE_SCHEMA_ELEMENT.match(typ) is None:
+    match = RE_SCHEMA_ELEMENT.match(typ)
+    if match is None:
         raise AssertionError(f"not a valid schema element: {typ}")
+    if choices := match.group("list"):
+        return vol.In(choices.split("|"))(str(value))
     if typ == "bool":
         return vol.Boolean()(value)
     if typ == "str?":

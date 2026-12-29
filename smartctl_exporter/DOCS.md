@@ -10,6 +10,8 @@ networking, and it never scans the host for unconfigured disks.
 | --- | --- | --- |
 | `devices` | `[]` | Storage device paths selected through Home Assistant's device picker. |
 | `device_types` | `[]` | Optional `path;type` overrides for devices that need a specific `smartctl` type. |
+| `powermode_check` | `standby` | When to skip S.M.A.R.T. reads in a low-power mode: `never`, `sleep`, `standby` or `idle`. |
+| `log_level` | `info` | Exporter verbosity: `debug`, `info`, `warn` or `error`. |
 | `mqtt_enabled` | `true` | Publishes App health entities through Home Assistant's MQTT broker. |
 
 ```yaml
@@ -22,6 +24,11 @@ When `devices` is empty, the exporter service does not start `smartctl_exporter`
 message naming the `devices` option and idles quietly so Home Assistant's health check stays
 healthy and the service never enters a restart loop. After adding or removing disks, restart the
 App for the change to take effect.
+
+The default `standby` check skips S.M.A.R.T. reads on disks in standby or sleep. If a drive
+cannot be read with the power-mode check, try `never` to disable it. **This can wake sleeping
+disks.** Use `log_level: debug` to see the `smartctl` command arguments when troubleshooting.
+Save and restart the App after changing either option.
 
 If a previously picked device disappears at run time, the exporter stays up, continues serving HTTP
 200 on `/metrics` with the configured device count in `smartctl_devices`, logs that the device was

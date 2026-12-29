@@ -17,7 +17,7 @@ SERVICE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "${SERVICE_DIR}/../../../../usr/share/smartctl-exporter/options.sh"
 
 declare -a DEVICES=()
-read_configured_devices "${OPTIONS_FILE}"
+read_exporter_options "${OPTIONS_FILE}"
 
 # Only the MQTT health reporter needs Supervisor service access.
 unset SUPERVISOR_TOKEN HASSIO_TOKEN
@@ -36,6 +36,8 @@ write_exporter_mode "${STATE_DIR}" active
 declare -a args=(
     "--smartctl.path=${SMARTCTL_BIN}"
     "--no-smartctl.scan"
+    "--smartctl.powermode-check=${POWERMODE_CHECK}"
+    "--log.level=${LOG_LEVEL}"
 )
 for device_spec in "${DEVICES[@]}"; do
     args+=("--smartctl.device=${device_spec}")
