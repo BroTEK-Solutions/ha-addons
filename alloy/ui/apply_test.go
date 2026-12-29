@@ -256,39 +256,84 @@ func TestApplyUnreachableAlloyPreservesConfigAndRestarts(t *testing.T) {
 	}
 }
 
+type reloadTestTransport func(*http.Request) (*http.Response, error)
+
+func (transport reloadTestTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	return transport(request)
+}
+
 func TestApplyCancelledReloadRollsBack(t *testing.T) {
-	settings := map[string]any{"operation_mode": "local", "loki_url": "https://logs.example/push"}
-	store, path := startupFixture(t, settings)
-	previous, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	for _, tc := range []struct {
+		name    string
+		success bool
+	}{
+		{name: "connection cancelled"},
+		{name: "success raced cancellation", success: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := map[string]any{"operation_mode": "local", "loki_url": "https://logs.example/push"}
+			store, path := startupFixture(t, settings)
+			previous, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	alloy := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		cancel()
-	}))
-	defer alloy.Close()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			alloy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/-/reload" {
+					t.Errorf("unexpected reload request: %s %s", r.Method, r.URL.Path)
+				}
+				if tc.success {
+					w.WriteHeader(http.StatusOK)
+					return
+				}
+				cancel()
+				// Wait until the client closes the connection instead of letting the
+				// handler implicitly send a 200 on return.
+				<-r.Context().Done()
+			}))
+			defer alloy.Close()
 
-	settings["live_debugging"] = true
-	settings["restart_required"] = true
-	if err := store.Save(settings); err != nil {
-		t.Fatal(err)
-	}
+			settings["live_debugging"] = true
+			settings["restart_required"] = true
+			if err := store.Save(settings); err != nil {
+				t.Fatal(err)
+			}
 
-	supervisor := &fakeSupervisor{}
-	handler, err := newAppHandler(store, fakeValidator{}, supervisor, alloy.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+			supervisor := &fakeSupervisor{}
+			handler, err := newAppHandler(store, fakeValidator{}, supervisor, alloy.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.success {
+				// Let the real client transport receive the mock's 200, then cancel
+				// before the apply handler can act on it. No scheduling race is needed.
+				original := http.DefaultTransport
+				http.DefaultTransport = reloadTestTransport(func(r *http.Request) (*http.Response, error) {
+					response, err := original.RoundTrip(r)
+					if err != nil || response.StatusCode != http.StatusOK {
+						t.Errorf("mock reload did not return 200: %v, %v", response, err)
+					}
+					cancel()
+					return response, err
+				})
+				t.Cleanup(func() { http.DefaultTransport = original })
+			}
 
-	resp := httptest.NewRecorder()
-	handler.ServeHTTP(resp, httptest.NewRequest(http.MethodPost, "/api/apply", nil).WithContext(ctx))
-	if resp.Code != http.StatusBadGateway || supervisor.restarted {
-		t.Fatalf("apply: %d %s restart=%v", resp.Code, resp.Body, supervisor.restarted)
-	}
-	after, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(after, previous) {
-		t.Fatalf("cancelled reload did not roll back config.alloy: %v", err)
+			resp := httptest.NewRecorder()
+			handler.ServeHTTP(resp, httptest.NewRequest(http.MethodPost, "/api/apply", nil).WithContext(ctx))
+			if resp.Code != http.StatusBadGateway || supervisor.restarted {
+				t.Fatalf("apply: %d %s restart=%v", resp.Code, resp.Body, supervisor.restarted)
+			}
+			after, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(after, previous) {
+				t.Fatalf("cancelled reload did not roll back config.alloy: %v", err)
+			}
+			saved, err := store.Load(t.Context())
+			if err != nil || saved["restart_required"] != true {
+				t.Fatalf("settings after cancellation: %v %v", saved, err)
+			}
+		})
 	}
 }

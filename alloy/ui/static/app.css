@@ -44,4 +44,12 @@ pre { overflow:auto; padding:.8rem; border-radius:7px; background:var(--bg); bor
 }
 .wizard-actions { display:flex; justify-content:flex-end; margin-top:1rem; }
 .wizard-heading { border-left:4px solid var(--accent); }
-@media (max-width:700px) { header { align-items:start; flex-direction:column; } .grid,.mode-cards { grid-template-columns:1fr; } .field.wide { grid-column:auto; } .actions { justify-content:stretch; } .actions button { flex:1; } }
+@media (max-width:700px) {
+  /* Room for three rows of actions when bringing a focused field into view. */
+  html { scroll-padding-bottom:13rem; }
+  header { align-items:start; flex-direction:column; }
+  .grid,.mode-cards { grid-template-columns:1fr; }
+  .field.wide { grid-column:auto; }
+  .actions { flex-wrap:wrap; }
+  .actions button { flex:1 1 auto; }
+}
