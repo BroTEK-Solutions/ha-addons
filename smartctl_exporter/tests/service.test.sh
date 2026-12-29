@@ -143,14 +143,55 @@ elif ! contains "${tmp}/argv" '<--smartctl.path=/usr/sbin/smartctl>' \
     || ! contains "${tmp}/argv" '<--smartctl.device=/dev/nvme0>' \
     || ! contains "${tmp}/argv" '<--smartctl.device=/dev/sda>'; then
     fail "exporter did not receive expected flags: $(cat "${tmp}/argv")"
+elif ! contains "${tmp}/argv" '<--smartctl.powermode-check=standby>' \
+    || ! contains "${tmp}/argv" '<--log.level=info>'; then
+    fail "absent options did not default to standby and info: $(cat "${tmp}/argv")"
 elif [[ "$(grep -cF -- '<--smartctl.device=' "${tmp}/argv")" -ne 2 ]]; then
     fail "duplicate device entry was not deduplicated: $(cat "${tmp}/argv")"
 elif contains "${tmp}/env" SUPERVISOR_SENTINEL || contains "${tmp}/env" HASSIO_SENTINEL; then
     fail "exporter inherited Supervisor tokens"
 else
-    pass "active mode passes --no-smartctl.scan, deduplicated --smartctl.device flags and strips tokens"
+    pass "active mode passes default settings, disables scan, deduplicates devices and strips tokens"
 fi
 cleanup; tmp=""
+
+echo "== exporter can disable the power-mode check and enable debug logging =="
+setup_case
+printf '%s\n' '{"devices":["/dev/synthetic-disk"],"powermode_check":"never","log_level":"debug"}' >"${tmp}/options.json"
+run_exporter "${tmp}/options.json"
+TESTS=$((TESTS + 1))
+if [[ "${RUN_RC}" -ne 0 ]]; then
+    fail "power-mode and log overrides exited ${RUN_RC}: ${RUN_OUT}"
+elif ! diff -u <(printf '%s\n' '<--log.level=debug>' '<--smartctl.powermode-check=never>') \
+    <(grep -E '^<--(smartctl\.powermode-check|log\.level)=' "${tmp}/argv" | sort); then
+    fail "exporter did not receive the selected power-mode check and log level: $(cat "${tmp}/argv")"
+else
+    pass "exporter receives never and debug instead of either default"
+fi
+cleanup; tmp=""
+
+echo "== invalid power-mode checks and log levels fail even without selected devices =="
+for bad_case in \
+    'powermode_check|{"devices":["/dev/synthetic-disk"],"powermode_check":"off"}' \
+    'powermode_check|{"devices":[],"powermode_check":["never"]}' \
+    'log_level|{"devices":["/dev/synthetic-disk"],"log_level":"trace"}' \
+    'log_level|{"devices":[],"log_level":null}'; do
+    option="${bad_case%%|*}"
+    setup_case
+    printf '%s\n' "${bad_case#*|}" >"${tmp}/options.json"
+    init_out="$(OPTIONS_FILE="${tmp}/options.json" STATE_DIR="${tmp}/state" \
+        REPORTER_RESTART_BACKOFF_MARKER="${tmp}/backoff" bash "${INIT}" 2>&1)"
+    INIT_RC=$?
+    run_exporter "${tmp}/options.json"
+    TESTS=$((TESTS + 1))
+    if [[ "${INIT_RC}" -eq 0 || "${RUN_RC}" -eq 0 || -e "${tmp}/argv" || -e "${tmp}/idle" || -e "${tmp}/state/mode" ]] \
+        || ! grep -qF "\"${option}\"" <<<"${init_out}" || ! grep -qF "\"${option}\"" <<<"${RUN_OUT}"; then
+        fail "expected rejection of ${bad_case#*|}: init rc=${INIT_RC} (${init_out}), run rc=${RUN_RC} (${RUN_OUT})"
+    else
+        pass "init and exporter refuse invalid ${option}"
+    fi
+    cleanup; tmp=""
+done
 
 echo "== a type override changes only the flag for its selected device =="
 setup_case
