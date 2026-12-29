@@ -28,7 +28,7 @@ read_exporter_options() {
             end;
         if length != 1 or (.[0] | type) != "object" then
             error("options must be a JSON object")
-        else .[0] | (.devices // []) as $devices |
+        else .[0] | (if .devices == null then [] else .devices end) as $devices |
             if ($devices | string_list | not) then
                 error("\"devices\" must be a list of strings")
             elif has("device_types") and (.device_types | string_list | not) then
