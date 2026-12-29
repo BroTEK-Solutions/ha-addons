@@ -78,13 +78,13 @@ function renderRuntimeStatus() {
   }
 }
 
-async function loadStatus() {
+async function loadStatus({ poll = true } = {}) {
   const response = await fetch("api/status", { headers: { Accept: "application/json" }, cache: "no-store" });
-  const status = await response.json();
   if (!response.ok) {
-    scheduleFleetHealthPoll();
+    if (poll) scheduleFleetHealthPoll();
     return;
   }
+  const status = await response.json();
   const messages = [];
   safeMode = Boolean(status.safe_mode);
   settingsRecovery.hidden = !status.recovery_available;
@@ -111,7 +111,7 @@ async function loadStatus() {
   lastStatusMessages = messages;
   renderRuntimeStatus();
   updateFleetStarterVisibility();
-  scheduleFleetHealthPoll();
+  if (poll) scheduleFleetHealthPoll();
 }
 
 async function recoverSettings() {
@@ -437,9 +437,13 @@ async function save(restart) {
       }
       if (restartResponse) {
         if (restartResponse.status === 200) {
-          openStarterAfterRestart = openFleetStarter;
+          openStarterAfterRestart = false;
           await loadConfig({ quiet: true });
           setNotice("Alloy configuration reloaded without restarting.", "success");
+          // A hot reload can invalidate the last health result. Refresh once
+          // without starting another poll loop or changing the apply outcome.
+          openStarterAfterRestart = openFleetStarter && fleetConfigApplied;
+          await loadStatus({ poll: false }).catch(() => {});
           return true;
         }
         const rejection = await restartRejection(restartResponse);
