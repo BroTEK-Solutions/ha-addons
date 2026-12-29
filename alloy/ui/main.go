@@ -382,17 +382,23 @@ func applySaved(ctx context.Context, store settingsStore, alloyURL string) error
 		if err := os.Rename(next, path); err != nil {
 			return nil, err
 		}
-		if err := reloadAlloy(ctx, alloyURL); err != nil {
+		reloadErr := reloadAlloy(ctx, alloyURL)
+		// A reload response can arrive at the same time as cancellation. The
+		// store cannot commit an already cancelled apply, even if Alloy sent 200.
+		if err := ctx.Err(); err != nil {
+			reloadErr = err
+		}
+		if reloadErr != nil {
 			// When Alloy is unreachable (for example during crash-loop backoff),
 			// keep the newly written config.alloy and fall back to a restart so
 			// saved fixes take effect instead of reverting to the broken file.
-			if errors.Is(err, errNeedsRestart) {
+			if errors.Is(reloadErr, errNeedsRestart) {
 				return nil, errNeedsRestart
 			}
 			if restoreErr := os.Rename(old, path); restoreErr != nil {
 				return nil, fmt.Errorf("reload failed and could not restore previous configuration: %w", restoreErr)
 			}
-			return nil, err
+			return nil, reloadErr
 		}
 		settings["restart_required"] = false
 		return settings, nil
@@ -407,9 +413,6 @@ func reloadAlloy(ctx context.Context, alloyURL string) error {
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
 		return errNeedsRestart
 	}
 	defer response.Body.Close()

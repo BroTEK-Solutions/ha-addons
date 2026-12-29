@@ -21,10 +21,14 @@ ports:
 options:
   devices: []
   device_types: []
+  powermode_check: standby
+  log_level: info
   mqtt_enabled: true
 schema:
   devices:
     - device
   device_types:
     - str?
+  powermode_check: list(never|sleep|standby|idle)
+  log_level: list(debug|info|warn|error)
   mqtt_enabled: bool

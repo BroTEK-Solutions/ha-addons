@@ -1,6 +1,6 @@
 #!/usr/bin/with-contenv bash
 # shellcheck shell=bash
-# Validate configured devices and publish the initial idle/active mode before
+# Validate exporter options and publish the initial idle/active mode before
 # either the exporter or the MQTT reporter starts, eliminating startup races.
 set -euo pipefail
 
@@ -15,7 +15,7 @@ SERVICE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "${SERVICE_DIR}/../../../../usr/share/smartctl-exporter/options.sh"
 
 declare -a DEVICES=()
-read_configured_devices "${OPTIONS_FILE}"
+read_exporter_options "${OPTIONS_FILE}"
 
 if ((${#DEVICES[@]} == 0)); then
     write_exporter_mode "${STATE_DIR}" idle

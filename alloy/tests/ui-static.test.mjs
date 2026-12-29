@@ -78,7 +78,7 @@ const modeListeners = {};
 const modeSelect = { value: "local", checked: false, required: true, disabled: false, addEventListener(event, listener) { modeListeners[event] = listener; } };
 const manualListeners = {};
 const manualToggle = { name: "manual_config_enabled", type: "checkbox", checked: false, dataset: {}, addEventListener(event, listener) { manualListeners[event] = listener; } };
-let previewSaved, seedManual;
+let seedManual;
 const previewPanel = { hidden: true };
 const previewText = { value: "" };
 const manualField = { focus() {}, name: "manual_config", disabled: true, required: false, value: "", dataset: {} };
@@ -244,11 +244,27 @@ const fleetStarterForm = {
   parentElement: fleetContainer,
   querySelectorAll() { return allStarterFields; },
 };
-const saveButton = { type: "submit", disabled: false };
-const testConnectionsButton = { type: "button", disabled: false, addEventListener(_event, listener) { this.click = listener; } };
+function actionButton(type = "button") {
+  let disabled = false;
+  return {
+    type,
+    get disabled() { return disabled; },
+    set disabled(value) {
+      disabled = value;
+      if (value && document.activeElement === this) document.activeElement = document.body;
+    },
+    addEventListener(_event, listener) { this.click = listener; },
+    focus() { document.activeElement = this; },
+    closest(selector) { return selector === "[hidden]" && configHeading.hidden ? configHeading : null; },
+  };
+}
+const previewButton = actionButton();
+const previewSaved = () => previewButton.click();
+const saveButton = actionButton("submit");
+const testConnectionsButton = actionButton();
+const saveRestartButton = actionButton();
+const saveAndRestart = () => saveRestartButton.click();
 const requests = [];
-let saveAndRestart;
-const saveRestartButton = { disabled: false, addEventListener(_event, listener) { saveAndRestart = listener; } };
 // How the mocked api/apply call answers: "accepted" is this service's own
 // reply, "gateway" is the plain 502 Home Assistant ingress synthesizes once
 // Supervisor has stopped the container, and "rejected" is this service reporting
@@ -302,7 +318,7 @@ globalThis.document = {
     if (selector === "#legacy-warning") return legacyWarning;
     if (selector === "#config-preview") return previewPanel;
     if (selector === "#preview-text") return previewText;
-    if (selector === "#preview-config") return { addEventListener(_, fn) { previewSaved = fn; } };
+    if (selector === "#preview-config") return previewButton;
     if (selector === "#seed-manual") return { addEventListener(_, fn) { seedManual = fn; } };
     if (selector === "#manual_config_enabled") return manualToggle;
     if (selector === "#manual-config-panel") return manualPanel;
@@ -325,6 +341,7 @@ globalThis.document = {
   querySelectorAll(selector) {
     if (selector === "button") {
       return [
+        previewButton,
         saveButton,
         saveRestartButton,
         testConnectionsButton,
@@ -383,6 +400,7 @@ globalThis.sessionStorage = {
   removeItem(key) { storedSessionValues.delete(key); },
 };
 let statusFixture = null;
+let statusGetError = null;
 let configGetOverride = null;
 let configPostOverride = null;
 const rawSetTimeout = globalThis.setTimeout;
@@ -410,6 +428,7 @@ function clearBackgroundTimers() {
 globalThis.fetch = async (url, options = {}) => {
   requests.push({ url, method: options.method || "GET", body: options.body });
   if (url === "api/preview") return { ok: true, json: async () => ({ config: 'logging { level = "info" }\n' }) };
+  if (url === "api/status" && statusGetError) throw statusGetError;
   if (url === "api/apply") return restartResponses[restartOutcome];
   if (url === "api/config" && options.method !== "POST" && configGetOverride) {
     return configGetOverride();
@@ -867,6 +886,52 @@ try {
   assert.equal(testConnectionsButton.disabled, false, "connection test button must unlock after results");
   secretField.value = "";
 
+  // Hot reload can change component health even though startup polling stopped.
+  const healthyStatus = statusFixture;
+  const statusRequests = () => requests.filter(({ url }) => url === "api/status").length;
+  restartOutcome = "reloaded";
+  statusFixture = { ...healthyStatus, alloy_healthy: false, alloy_health_detail: "unhealthy components: loki.write" };
+  saveAndRestart();
+  await settle();
+  assert.match(runtimeStatus.textContent, /unhealthy components: loki\.write/, "hot reload must show fresh runtime health");
+  assert.equal(fakeTimers.size, 0, "hot reload must not start continuous health polling");
+
+  const beforeFailedStatus = statusRequests();
+  statusGetError = new Error("status unavailable");
+  saveAndRestart();
+  await settle();
+  statusGetError = null;
+  assert.equal(statusRequests(), beforeFailedStatus + 1, "hot reload must attempt to refresh runtime status");
+  assert.equal(notice.className, "success", "a failed status refresh must not report a failed hot reload");
+  assert.match(notice.textContent, /reloaded without restarting/);
+  statusFixture = healthyStatus;
+  await bootFreshApp();
+
+  // Keyboard activation starts with focus on the action. Native disabling in
+  // the fixture blurs it just as a browser would; a second event must not submit.
+  for (const [label, button, activate, url, method] of [
+    ["Preview", previewButton, previewSaved, "api/preview", "GET"],
+    ["Test connections", testConnectionsButton, () => testConnectionsButton.click(), "api/test-connections", "POST"],
+    ["Save", saveButton, () => formListeners.submit({ preventDefault() {} }), "api/config", "POST"],
+    ["Save & apply", saveRestartButton, saveAndRestart, "api/apply", "POST"],
+  ]) {
+    const before = requests.length;
+    button.focus();
+    activate();
+    activate();
+    await settle();
+    assert.equal(document.activeElement, button, `${label} must keep or restore focus after success`);
+    assert.equal(requests.slice(before).filter((request) => request.url === url && request.method === method).length, 1,
+      `${label} must ignore repeat activation while busy`);
+  }
+
+  // A completion must not move focus back if the operator has already tabbed on.
+  previewButton.focus();
+  previewSaved();
+  configStepHeading.focus();
+  await settle();
+  assert.equal(document.activeElement, configStepHeading, "completion must not steal focus from another control");
+
   // Save changes; server now returns restart_required: true on reload.
   configFixture = {
     ...configFixture,
@@ -898,6 +963,13 @@ try {
   assert.equal(saveRestartButton.disabled, true, "AC3: Save & restart button must stay disabled while probing");
   assert.equal(saveButton.disabled, true, "AC3: Save button must stay disabled while probing");
   assert.equal(reloadCount, 0, "AC3: must not reload before restart completes");
+  const beforeRepeatedActions = requests.length;
+  saveAndRestart();
+  formListeners.submit({ preventDefault() {} });
+  previewSaved();
+  testConnectionsButton.click();
+  await settle();
+  assert.equal(requests.length, beforeRepeatedActions, "actions must not issue requests while a restart probe owns the lock");
 
   // First probe still sees restart_required=true without outage -> keep waiting.
   assert.equal(await runNextFakeTimer(), true, "AC3: a recovery probe must be scheduled");
@@ -1250,20 +1322,32 @@ try {
   assert.equal(globalThis.document.activeElement, configStepHeading, "AC1/AC3 (fleet): Continue must focus config step heading");
   assert.equal(configStepHeadingFocuses, 1, "AC1 (fleet): config step heading must be focused once");
 
+  const savedFleetConfig = {
+    options: { operation_mode: "fleet", fleet_url: "https://fleet.example", fleet_username: "123" },
+    secrets: { gcloud_rw_api_key: true }, mode: "fleet", mode_configured: true, legacy_hybrid: false, restart_required: false,
+  };
   // AC2: Reload after Save (without restart) must not move focus to a step heading.
+  // The GET after a successful POST reads the saved mode, not the unconfigured boot fixture.
+  fleetUrlField.value = savedFleetConfig.options.fleet_url;
+  fleetUsernameField.value = savedFleetConfig.options.fleet_username;
+  configPostOverride = async () => {
+    configFixture = { ...savedFleetConfig, restart_required: true };
+    return { ok: true, json: async () => ({ message: "saved" }) };
+  };
+  const savesBeforeFocusCheck = configSaves().length;
   resetHeadingFocusCounts();
   globalThis.document.activeElement = saveButton;
   formListeners.submit({ preventDefault() {} });
   await settle();
+  configPostOverride = null;
+  assert.equal(configSaves().length, savesBeforeFocusCheck + 1, "AC2: Save must submit the configuration");
+  assert.equal(JSON.parse(configSaves().at(-1).body).options.operation_mode, "fleet", "AC2: Save must submit the selected mode");
   assert.equal(globalThis.document.activeElement, saveButton, "AC2: reload after Save must not move focus to step heading");
   assert.equal(configStepHeadingFocuses, 0, "AC2: reload after Save must not call config heading focus");
   assert.equal(modeStepHeadingFocuses, 0, "AC2: reload after Save must not call mode heading focus");
 
   // #520: A normal visit opens Fleet settings. Only this page's Save & restart opens the starter once.
-  configFixture = {
-    options: { operation_mode: "fleet", fleet_url: "https://fleet.example", fleet_username: "123" },
-    secrets: { gcloud_rw_api_key: true }, mode: "fleet", mode_configured: true, legacy_hybrid: false, restart_required: false,
-  };
+  configFixture = savedFleetConfig;
   statusFixture = {
     alloy_ready: true, alloy_healthy: true, safe_mode: false, manual_override: false,
     recovery_available: false, settings_readable: true, host_processes: { variant: false, active: false },
@@ -1300,6 +1384,13 @@ try {
   await bootFreshApp();
   assert.equal(configHeading.hidden, false, "#520: another reload must stay on Fleet settings");
   assert.equal(fleetStarterForm.hidden, true, "#520: the restart must not open the starter more than once");
+
+  restartOutcome = "reloaded";
+  saveRestartButton.focus();
+  saveAndRestart();
+  await settle();
+  assert.equal(fleetStarterForm.hidden, false, "a healthy Fleet hot reload must open the starter");
+  assert.equal(document.activeElement, starterStepHeading, "if hot apply hides its button, focus must follow to the Fleet starter heading");
 
   // AC3: legacy-hybrid choosing a mode and clicking Continue focuses config step heading.
   configFixture = {

@@ -14,6 +14,17 @@ configuration:
       `path;type` per device, for example `/dev/sda;sat`. Copy the exact path
       from Storage devices. Devices without an override use auto-detection.
       Restart the App after changing this list.
+  powermode_check:
+    name: Disk power-mode check
+    description: >-
+      Skip S.M.A.R.T. reads when a disk is in a low-power mode. The default
+      is `standby`. Set `never` to disable the check, which can wake sleeping
+      disks. Restart the App after changing this option.
+  log_level:
+    name: Exporter log level
+    description: >-
+      Controls how much the exporter logs. The default is `info`. Use `debug`
+      to see the smartctl commands. Restart the App after changing this option.
   mqtt_enabled:
     name: MQTT health reporting
     description: >-
