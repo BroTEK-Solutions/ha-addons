@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.2](https://github.com/BroTEK-Solutions/ha-addons/compare/hwmon-drivers-v0.4.1...hwmon-drivers-v0.4.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** update ghcr.io/home-assistant/base docker tag to v3.25 ([#592](https://github.com/BroTEK-Solutions/ha-addons/issues/592)) ([aed7c02](https://github.com/BroTEK-Solutions/ha-addons/commit/aed7c02fe60dfeaab0a126471d21ff8684ca700b))
+
 ## [0.4.1](https://github.com/BroTEK-Solutions/ha-addons/compare/hwmon-drivers-v0.4.0...hwmon-drivers-v0.4.1) (2026-12-29)
 
 
