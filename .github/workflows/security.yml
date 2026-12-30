@@ -16,12 +16,12 @@ on:
 permissions: {}
 
 jobs:
-  # Runs arbitre 3.2.0 --profile correctness directly so concurrency.queue and
-  # ubuntu-26.04 are validated natively with no ignore exemptions. Restore the
-  # shared call once rknightion/.github switches to arbitre.
+  # Pull requests run arbitre 3.2.0 --profile correctness inside pr-metadata.yml and
+  # `just test-workflows` inside quality. Keep this job for pushes, schedules and dispatches.
   # https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
   actionlint:
     name: Run actionlint
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -114,8 +114,10 @@ jobs:
           fi
 
   # Actions security audit: unpinned refs, over-broad permissions, credential
-  # persistence. Guards against regressing the App build hardening.
+  # persistence. Pull requests run enforcing Zizmor with annotations inside pr-metadata.yml;
+  # keep push, schedule and dispatch runs here so Code Scanning continues receiving SARIF uploads.
   zizmor:
+    if: github.event_name != 'pull_request'
     permissions:
       contents: read
       security-events: write # Required to upload zizmor SARIF findings.

@@ -245,6 +245,7 @@ def check_required_job_outcomes(jobs: dict, prerequisites: set[str]) -> None:
         != {
             "NEEDS_JSON": "${{ toJSON(needs) }}",
             "EVENT_NAME": "${{ github.event_name }}",
+            "SAME_REPO": "${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}",
         }
     ):
         fail(
@@ -255,9 +256,12 @@ def check_required_job_outcomes(jobs: dict, prerequisites: set[str]) -> None:
     }
     successful["init"]["outputs"] = {"build_required": "true", "published": "false"}
     successful["publish-app"]["result"] = "skipped"
-    pull_request_only = {"privacy-sweep", "backlog-freeze"}
-    # Each case is (needs, event name, expected success).
-    cases = [(successful, "pull_request", True), (successful, "push", True)]
+    pull_request_only = {"backlog-freeze"}
+    # Each case is (needs, event name, same_repo, expected success).
+    cases = [
+        (successful, "pull_request", "true", True),
+        (successful, "push", "true", True),
+    ]
 
     def changed_case(
         job: str,
@@ -271,30 +275,41 @@ def check_required_job_outcomes(jobs: dict, prerequisites: set[str]) -> None:
         case["init"]["outputs"]["published"] = published
         return case
 
-    cases.append((changed_case("build-app", "skipped", "false"), "push", True))
-    cases.append((changed_case("publish-app", "success", "true", "true"), "push", True))
+    cases.append((changed_case("build-app", "skipped", "false"), "push", "true", True))
+    cases.append((changed_case("publish-app", "success", "true", "true"), "push", "true", True))
     publish_only = changed_case("publish-app", "success", "false", "true")
     publish_only["build-app"]["result"] = "skipped"
-    cases.append((publish_only, "push", True))
+    cases.append((publish_only, "push", "true", True))
     for job in prerequisites:
         for result in ("skipped", "failure", "cancelled"):
             for event in ("pull_request", "push"):
-                # Only the pull-request-only jobs may be skipped, and only off a pull request.
+                # Only the pull-request-only jobs may be skipped off a pull request.
                 allowed = (
                     job in pull_request_only and result == "skipped" and event != "pull_request"
                 )
                 published = "true" if job == "publish-app" else "false"
-                cases.append((changed_case(job, result, published=published), event, allowed))
+                cases.append(
+                    (changed_case(job, result, published=published), event, "true", allowed)
+                )
+    cases.append((changed_case("security", "skipped"), "pull_request", "false", True))
+    cases.append((changed_case("security", "failure"), "pull_request", "false", False))
     for changed in ("", "unknown"):
-        cases.append((changed_case("build-app", "success", changed), "push", False))
-        cases.append((changed_case("build-app", "skipped", changed), "push", False))
+        cases.append((changed_case("build-app", "success", changed), "push", "true", False))
+        cases.append((changed_case("build-app", "skipped", changed), "push", "true", False))
     for published in ("", "unknown"):
-        cases.append((changed_case("build-app", "success", "true", published), "push", False))
-    cases.append((changed_case("init", "skipped", "false"), "push", False))
-    for needs, event, success in cases:
+        cases.append(
+            (changed_case("build-app", "success", "true", published), "push", "true", False)
+        )
+    cases.append((changed_case("init", "skipped", "false"), "push", "true", False))
+    for needs, event, same_repo, success in cases:
         result = subprocess.run(
             ["bash", "-euo", "pipefail", "-c", step["run"]],
-            env={**os.environ, "NEEDS_JSON": json.dumps(needs), "EVENT_NAME": event},
+            env={
+                **os.environ,
+                "NEEDS_JSON": json.dumps(needs),
+                "EVENT_NAME": event,
+                "SAME_REPO": same_repo,
+            },
             text=True,
             capture_output=True,
             timeout=10,
@@ -302,7 +317,7 @@ def check_required_job_outcomes(jobs: dict, prerequisites: set[str]) -> None:
         )
         if (result.returncode == 0) != success:
             fail(
-                f"required gate returned {result.returncode} for {event} {needs}: {result.stdout}{result.stderr}"
+                f"required gate returned {result.returncode} for {event} same_repo={same_repo} {needs}: {result.stdout}{result.stderr}"
             )
     for job in sorted(pull_request_only):
         if jobs[job].get("if") != "github.event_name == 'pull_request'":
@@ -347,8 +362,12 @@ def check_publication_concurrency(caller: dict) -> None:
     lint_index = next(
         (i for i, step in enumerate(steps) if step.get("name") == "Run actionlint"), -1
     )
-    if lint_job.get("if") or lint_job.get("continue-on-error") or not 0 <= guard_index < lint_index:
-        fail("the mandatory queue guard must precede workflow lint")
+    if (
+        lint_job.get("if") != "github.event_name != 'pull_request'"
+        or lint_job.get("continue-on-error")
+        or not 0 <= guard_index < lint_index
+    ):
+        fail("the mandatory queue guard must precede workflow lint off pull requests")
     for index in (guard_index, lint_index):
         if steps[index].get("if") or steps[index].get("continue-on-error"):
             fail("queue validation and workflow lint must not skip or tolerate failures")
@@ -952,14 +971,13 @@ def main() -> None:
         "build-app",
         "publish-app",
         "security",
-        "privacy-sweep",
         "backlog-freeze",
     }
     if set(jobs["ci-success"].get("needs", [])) != aggregate_gate:
         fail("ci-success must aggregate every build, security, and test result")
     check_required_job_outcomes(jobs, aggregate_gate)
-    # The acceptance-evidence check reads the pull request body, so it lives in its own workflow:
-    # a body edit re-runs only that workflow, never the builds. Its gate is pr-metadata-success.
+    # The acceptance-evidence and consolidated PR metadata checks live in their own workflow so a
+    # body edit re-runs only those jobs, never the builds. Its gate is pr-metadata-success.
     if "edited" in caller_config[True]["pull_request"].get("types", []):
         fail("builder must not run on pull request body edits")
     metadata = yaml.safe_load((ROOT / ".github/workflows/pr-metadata.yml").read_text())
@@ -971,8 +989,26 @@ def main() -> None:
         evidence.get("uses", ""),
     ):
         fail("ac-evidence must call the acceptance-evidence reusable by full commit SHA")
-    if metadata["jobs"].get("pr-metadata-success", {}).get("needs") != ["ac-evidence"]:
-        fail("pr-metadata-success must gate on the acceptance-evidence check")
+    pr_meta = metadata["jobs"].get("pr-metadata") or {}
+    if not re.fullmatch(
+        r"rknightion/\.github/\.github/workflows/pr-metadata\.yml@[0-9a-f]{40}",
+        pr_meta.get("uses", ""),
+    ):
+        fail("pr-metadata must call the consolidated PR metadata reusable by full commit SHA")
+    pr_meta_with = pr_meta.get("with") or {}
+    for flag in (
+        "check-privacy",
+        "check-actionlint",
+        "check-zizmor",
+        "check-dependency-review",
+    ):
+        if pr_meta_with.get(flag) is not True:
+            fail(f"pr-metadata must enable {flag}")
+    if metadata["jobs"].get("pr-metadata-success", {}).get("needs") != [
+        "ac-evidence",
+        "pr-metadata",
+    ]:
+        fail("pr-metadata-success must gate on ac-evidence and pr-metadata")
     if jobs["release"].get("needs") != ["init", "ci-success"]:
         fail("release automation must wait for init and the complete required gate")
     release_condition = jobs["release"].get("if", "")
@@ -996,8 +1032,14 @@ def main() -> None:
         if required not in security + caller:
             fail(f"required CI gate is missing security contract: {required}")
     zizmor_job = yaml.safe_load(security)["jobs"]["zizmor"]
-    if zizmor_job.get("with") != {"enforce": True} or "runs-on" in zizmor_job:
-        fail("zizmor must enforce on pull requests and keep the reusable's own runner")
+    if (
+        zizmor_job.get("if") != "github.event_name != 'pull_request'"
+        or zizmor_job.get("with") != {"enforce": True}
+        or "runs-on" in zizmor_job
+    ):
+        fail(
+            "zizmor must run off pull requests for SARIF uploads and keep the reusable's own runner"
+        )
     trusted_pr_guard = (
         "github.event_name != 'pull_request' || "
         "github.event.pull_request.head.repo.full_name == github.repository"

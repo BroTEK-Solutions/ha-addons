@@ -491,20 +491,16 @@ jobs:
       app: ${{ matrix.app }}
       publish: true
 
+  # Pull requests run privacy-sweep, actionlint (arbitre), Zizmor annotations and dependency
+  # review inside pr-metadata.yml. Skip this caller on fork PRs where docker-security cannot run.
   security:
     name: Security and workflow lint
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       actions: read
       contents: read
       security-events: write
     uses: ./.github/workflows/security.yml
-
-  # Pull-request-only callers: the reusables fail on any other event.
-  privacy-sweep:
-    if: github.event_name == 'pull_request'
-    permissions:
-      contents: read
-    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
 
   # The Backlog.md board is retired: issues are the queue. A pull request may delete files under
   # backlog/ (or backlog.config.yml) or move them out, never add or change one. Reads the file list
@@ -561,7 +557,6 @@ jobs:
       - build-app
       - publish-app
       - security
-      - privacy-sweep
       - backlog-freeze
     if: always()
     runs-on: ubuntu-latest
@@ -572,8 +567,9 @@ jobs:
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           EVENT_NAME: ${{ github.event_name }}
+          SAME_REPO: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
-          if jq -e --arg event "$EVENT_NAME" '
+          if jq -e --arg event "$EVENT_NAME" --arg same_repo "$SAME_REPO" '
             def image_result($required):
               ($required == "true" and .value.result == "success") or
               ($required == "false" and .value.result == "skipped");
@@ -581,9 +577,12 @@ jobs:
             all(to_entries[];
               if .key == "build-app" then image_result($selection.build_required)
               elif .key == "publish-app" then image_result($selection.published)
-              elif (.key | IN("privacy-sweep", "backlog-freeze")) then
+              elif .key == "backlog-freeze" then
                 .value.result == "success" or
                 ($event != "pull_request" and .value.result == "skipped")
+              elif .key == "security" then
+                .value.result == "success" or
+                ($event == "pull_request" and $same_repo != "true" and .value.result == "skipped")
               else .value.result == "success" end
             )
           ' <<< "$NEEDS_JSON" >/dev/null; then
