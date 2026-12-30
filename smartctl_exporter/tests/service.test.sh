@@ -115,15 +115,20 @@ else
 fi
 cleanup; tmp=""
 
-setup_case
-run_exporter "${tmp}/does-not-exist.json"
-TESTS=$((TESTS + 1))
-if [[ "${RUN_RC}" -ne 0 ]] || [[ -e "${tmp}/argv" ]] || ! contains "${tmp}/idle" 'idled:idle-sentinel'; then
-    fail "missing options file did not idle cleanly: rc=${RUN_RC} out=${RUN_OUT}"
-else
-    pass "missing options file defaults to idle mode"
-fi
-cleanup; tmp=""
+for missing in 'options file' 'devices option'; do
+    setup_case
+    if [[ "${missing}" == 'devices option' ]]; then
+        printf '{}\n' >"${tmp}/options.json"
+    fi
+    run_exporter "${tmp}/options.json"
+    TESTS=$((TESTS + 1))
+    if [[ "${RUN_RC}" -ne 0 ]] || [[ -e "${tmp}/argv" ]] || ! contains "${tmp}/idle" 'idled:idle-sentinel'; then
+        fail "missing ${missing} did not idle cleanly: rc=${RUN_RC} out=${RUN_OUT}"
+    else
+        pass "missing ${missing} defaults to idle mode"
+    fi
+    cleanup; tmp=""
+done
 
 echo "== active mode passes explicit devices, disables scan, deduplicates and strips tokens =="
 setup_case
@@ -170,8 +175,9 @@ else
 fi
 cleanup; tmp=""
 
-echo "== invalid power-mode checks and log levels fail even without selected devices =="
+echo "== invalid options fail before publishing a mode =="
 for bad_case in \
+    'devices|{"devices":false}' \
     'powermode_check|{"devices":["/dev/synthetic-disk"],"powermode_check":"off"}' \
     'powermode_check|{"devices":[],"powermode_check":["never"]}' \
     'log_level|{"devices":["/dev/synthetic-disk"],"log_level":"trace"}' \
