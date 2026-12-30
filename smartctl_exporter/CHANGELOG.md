@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.0](https://github.com/BroTEK-Solutions/ha-addons/compare/smartctl-exporter-v0.2.0...smartctl-exporter-v0.3.0) (2026-12-30)
+
+
+### Features
+
+* configure SMART power checks and exporter logging ([#596](https://github.com/BroTEK-Solutions/ha-addons/issues/596)) ([723572c](https://github.com/BroTEK-Solutions/ha-addons/commit/723572c7f07eedc175b160a08eb1f6156135a875))
+
+
+### Bug Fixes
+
+* **deps:** update ghcr.io/home-assistant/base docker tag to v3.25 ([#592](https://github.com/BroTEK-Solutions/ha-addons/issues/592)) ([aed7c02](https://github.com/BroTEK-Solutions/ha-addons/commit/aed7c02fe60dfeaab0a126471d21ff8684ca700b))
+* **smartctl:** reject false instead of treating it as an empty device list ([#606](https://github.com/BroTEK-Solutions/ha-addons/issues/606)) ([78525e2](https://github.com/BroTEK-Solutions/ha-addons/commit/78525e24793de9a44c0a0c2a47b9b78e9bba6a44))
+
 ## [0.2.0](https://github.com/BroTEK-Solutions/ha-addons/compare/smartctl-exporter-v0.1.1...smartctl-exporter-v0.2.0) (2026-12-27)
 
 
