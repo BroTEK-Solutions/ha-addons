@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.5.0](https://github.com/BroTEK-Solutions/ha-addons/compare/alloy-host-v1.4.0...alloy-host-v1.5.0) (2026-12-30)
+
+
+### Features
+
+* offer a bounded Alloy support download through ingress ([#597](https://github.com/BroTEK-Solutions/ha-addons/issues/597)) ([0893bea](https://github.com/BroTEK-Solutions/ha-addons/commit/0893bea4c5f19d088a03aa6751b5cacbc89b4ee0))
+
+
+### Bug Fixes
+
+* **alloy:** keep recovery locked until the pending request finishes ([#607](https://github.com/BroTEK-Solutions/ha-addons/issues/607)) ([80684ee](https://github.com/BroTEK-Solutions/ha-addons/commit/80684ee5127b51739e35461aa3f459e451cb7ddd))
+* **alloy:** refresh status after applying and preserve keyboard focus ([#594](https://github.com/BroTEK-Solutions/ha-addons/issues/594)) ([6800b5b](https://github.com/BroTEK-Solutions/ha-addons/commit/6800b5b69b896a7a1f10cb83b72b08fd1e3d9ce3))
+* **deps:** update ghcr.io/home-assistant/base-debian:bookworm docker digest to d2470c1 ([#590](https://github.com/BroTEK-Solutions/ha-addons/issues/590)) ([daaf2be](https://github.com/BroTEK-Solutions/ha-addons/commit/daaf2be7c5b05d41ac250b225cba5353cd69e10d))
+
 ## [1.4.0](https://github.com/BroTEK-Solutions/ha-addons/compare/alloy-host-v1.3.0...alloy-host-v1.4.0) (2026-12-27)
 
 
