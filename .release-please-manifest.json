@@ -1,7 +1,7 @@
 {
   "alloy": "2.9.0",
   "alloy+FILLER": "0.0.0",
-  "alloy_host": "1.4.0",
+  "alloy_host": "1.5.0",
   "alloy_host+FILLER": "0.0.0",
   "grafana_pdc": "1.5.0",
   "grafana_pdc+FILLER": "0.0.0",
