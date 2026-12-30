@@ -68,11 +68,11 @@ version-publishing `main` push passes `ci-success`, and `scripts/check_pending_r
 published GHCR manifests before tagging; `release.yaml` refreshes open release PRs on a 4-hourly
 schedule (`47 */4 * * *`) and `workflow_dispatch`. The release recovery procedure is in `README.md`.
 
-The local `actionlint` job runs `arbitre 3.2.0 --profile correctness` directly (with no ignore
-exemptions) because the pinned shared reusable still runs `actionlint 1.7.12`, which does not parse
-GitHub's supported `concurrency.queue` or `ubuntu-26.04`. `just test-workflows` still requires the
-sole permitted queue context and the PR/publication policies. Restore the shared reusable when it
-switches to `arbitre`.
+Pull requests run privacy sweep, `arbitre 3.2.0 --profile correctness`, enforcing Zizmor with
+annotations and dependency review inside `pr-metadata.yml`; `just check` runs `just test-workflows`
+for the sole permitted queue context and the PR/publication policies. On pushes, schedules and
+dispatches, `security.yml` runs `arbitre` directly (with no ignore exemptions) and `zizmor.yml` for
+Code Scanning SARIF uploads.
 
 All seven App metadata linters continue after failures and a final outcome check fails the job if
 any App did not pass. To reproduce one locally, clone `https://github.com/frenck/action-addon-linter`,
