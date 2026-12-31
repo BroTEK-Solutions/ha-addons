@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.3](https://github.com/BroTEK-Solutions/ha-addons/compare/hwmon-drivers-v0.4.2...hwmon-drivers-v0.4.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* **hwmon_drivers:** build for the Home Assistant OS releases now published ([#615](https://github.com/BroTEK-Solutions/ha-addons/issues/615)) ([c7fadb2](https://github.com/BroTEK-Solutions/ha-addons/commit/c7fadb228c7dd48316fd6996fd4bec30d5a3a7a1))
+* **hwmon_drivers:** build for the Home Assistant OS releases now published ([#617](https://github.com/BroTEK-Solutions/ha-addons/issues/617)) ([a9f2115](https://github.com/BroTEK-Solutions/ha-addons/commit/a9f21153e747a03783f32bbf47fd39661d17dced))
+
 ## [0.4.2](https://github.com/BroTEK-Solutions/ha-addons/compare/hwmon-drivers-v0.4.1...hwmon-drivers-v0.4.2) (2026-12-30)
 
 
