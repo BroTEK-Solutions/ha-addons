@@ -1,5 +1,5 @@
 name: Hardware Sensor Drivers
-version: 0.4.3
+version: 0.4.4
 slug: hwmon_drivers
 description: >-
   Load the motherboard, memory and drive temperature drivers that Home Assistant
