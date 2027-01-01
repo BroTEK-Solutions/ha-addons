@@ -44,7 +44,7 @@ jobs:
           python-version: "3.15"
 
       - name: Set up uv
-        uses: rknightion/.github/.github/actions/setup-uv@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
+        uses: rknightion/.github/.github/actions/setup-uv@2efa67952feb364ad519f84e2d1401387716f273 # v1.72.1
 
       - name: Sync locked Python tools
         run: uv sync --locked </dev/null
@@ -271,7 +271,7 @@ jobs:
           just-version: '1.60.0'
 
       - name: Set up uv
-        uses: rknightion/.github/.github/actions/setup-uv@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
+        uses: rknightion/.github/.github/actions/setup-uv@2efa67952feb364ad519f84e2d1401387716f273 # v1.72.1
 
       # Same pair as the Alloy lane, and needed for the same reason: the two
       # Actions cache variables reach `uses:` steps only, and the default docker
@@ -313,7 +313,7 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Set up uv
-        uses: rknightion/.github/.github/actions/setup-uv@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
+        uses: rknightion/.github/.github/actions/setup-uv@2efa67952feb364ad519f84e2d1401387716f273 # v1.72.1
 
       # A release built without the current stable kernel loads nothing for
       # most users, so a stale list fails here; the scheduled refresh fixes it.
@@ -408,7 +408,7 @@ jobs:
         uses: home-assistant/actions/helpers/find-addons@86d4564712fa02543c808e3a693dd04f9d3f8361 # commit: 86d4564712fa02543c808e3a693dd04f9d3f8361
 
       - name: Set up uv
-        uses: rknightion/.github/.github/actions/setup-uv@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
+        uses: rknightion/.github/.github/actions/setup-uv@2efa67952feb364ad519f84e2d1401387716f273 # v1.72.1
 
       - name: Select changed Apps
         id: filter
